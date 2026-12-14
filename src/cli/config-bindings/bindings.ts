@@ -50,9 +50,52 @@ export async function reportBindings(path: string, output: CliContext['output'])
   const { exitCode, ...report } = await checkBindings(config);
   output(report, () => [
     `Config bindings: ${path}`,
-    ...report.bindings.map(({ path, value, status, reason, ...details }) =>
-      `${path} (${value}): ${status} · ${reason} ${JSON.stringify(details)}`),
-    ...report.problems.map(({ problem }) => problem),
+    ...renderBindings(report.bindings),
   ].join('\n') + '\n');
   if (exitCode !== 0) process.exitCode = exitCode;
+}
+
+function renderBindings(bindings: Binding[]): string[] {
+  const confirmed = { label: 0, priority: 0 };
+  const lines: string[] = [];
+  for (const [index, row] of bindings.entries()) {
+    if (row.status === 'confirmed' && (row.kind === 'label' || row.kind === 'priority')) {
+      confirmed[row.kind]++;
+    } else if (row.kind === 'quota') {
+      // Profile observations emit quota immediately after the matching profile.
+      lines.push(renderQuota(row, bindings[index - 1].reason));
+    } else {
+      lines.push(renderBinding(row));
+    }
+  }
+  if (confirmed.priority) lines.push(`Priority options confirmed: ${confirmed.priority}`);
+  if (confirmed.label) lines.push(`Labels confirmed: ${confirmed.label}`);
+  return lines;
+}
+
+function renderBinding(row: Binding): string {
+  const { path, value, status, reason } = row;
+  const selection = row.kind === 'branch'
+    ? `${row.resolvedBranch ?? value}, ${row.source}`
+    : value;
+  const summary = `${path} (${selection}): ${status} · ${reason}`;
+  const detail = bindingDetail(row);
+  return detail ? `${summary}\n  ${detail}` : summary;
+}
+
+function bindingDetail(row: Binding): string | undefined {
+  if (row.suggestedBase) {
+    return `Create from ${row.suggestedBase.branch} at ${row.suggestedBase.sha}.`;
+  }
+  if (row.kind === 'profile') {
+    return `Provider: ${row.provider}. Model: ${row.model}. Model catalog: ${row.catalogStatus}.`;
+  }
+  if (row.options) return `Available options: ${row.options.join(', ')}`;
+  return undefined;
+}
+
+function renderQuota(row: Binding, profileReason: string): string {
+  if (row.remainingPercent !== undefined) return `  Quota: ${row.remainingPercent}% remaining.`;
+  const reason = row.detail ?? row.reason;
+  return reason === profileReason ? '  Quota unknown.' : `  Quota unknown: ${reason}.`;
 }
