@@ -14,11 +14,12 @@ export function retainedMergeFixture() {
   const run: CiRun = { ...native.run, event: 'workflow_dispatch', display_title: mergeResultTitle('17', merge, head, base) as string | undefined };
   const runs = [run];
   const jobs: CiJob[] = native.jobs.map(job => ({ ...job, steps: [{ name: `Verify candidate identity · ${mergeResultTitle('17', merge, head, base, false)}`, status: 'completed', conclusion: 'success' }, ...mergeCheckSteps()] }));
-  const pull = { state: 'open', mergeable: true, head: { sha: head }, base: { ref: 'main', sha: base }, merge_commit_sha: merge };
+  const pull = { state: 'open', mergeable: true, head: { sha: head }, base: { ref: 'main', sha: base, repo: { default_branch: 'main' } }, merge_commit_sha: merge };
   const branch = { commit: { sha: moved } };
   const commit = { sha: merge, parents: [{ sha: base }, { sha: head }] };
   const singles = new Map<string, unknown>([[`/commits/${head}`, { commit: { committer: { date: run.created_at } } }], ['/pulls/17', pull], ['/branches/main', branch], [`/commits/${merge}`, commit], ['/runs/42', run]]);
   const read = vi.spyOn(api, 'ciApi').mockImplementation(endpoint => {
+    if (endpoint === 'repos/maddevsio/i247') return { default_branch: 'main' };
     for (const [suffix, value] of singles) if (endpoint.endsWith(suffix)) return value;
     if (endpoint.includes('/matching-refs/')) return [];
     if (endpoint.includes('/runs?')) return { total_count: runs.length, workflow_runs: runs };
