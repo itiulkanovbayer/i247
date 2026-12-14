@@ -15,4 +15,4 @@ Integration SHA: 82f8428b180c2b93e1bfcc9d94ad32b17f3ab784
 
 ## Incompatible changes and migration
 
-Review the changes and replace this placeholder with migration instructions or “None”.
+Replace `i247 config check --native` with `i247 config check --bindings` in automation before upgrading. Use plain `i247 config check` for offline validation.
