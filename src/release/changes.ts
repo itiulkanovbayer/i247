@@ -1,3 +1,4 @@
+import { closingIssueReferences } from '../model/closing-issue-references.ts';
 import { api, github, pages } from './github.ts';
 import type { Change } from './notes.ts';
 import { repository } from './version.ts';
@@ -35,12 +36,10 @@ function linkedIssues(pr: Pull) {
     const issue = JSON.parse(line) as Issue;
     issues.set(issue.url, issue);
   }
-  const references = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#)([1-9]\d*)\b/giu;
-  for (const match of (pr.body ?? '').matchAll(references)) {
-    const repo = (match[1] ?? match[2] ?? repository).toLowerCase();
-    const url = `https://github.com/${repo}/issues/${match[3]}`;
+  for (const { repository: repo, number } of closingIssueReferences(pr.body ?? '', repository)) {
+    const url = `https://github.com/${repo}/issues/${number}`;
     if (issues.has(url)) continue;
-    const path = `issues/${match[3]}`;
+    const path = `issues/${number}`;
     const issue = repo === repository ? api<RestIssue>(path)
       : JSON.parse(github('api', '--hostname', 'github.com', `repos/${repo}/${path}`)) as RestIssue;
     if (!issue.pull_request) {
@@ -51,7 +50,8 @@ function linkedIssues(pr: Pull) {
 }
 
 function migrationText(body: string) {
-  const text = /^##[ \t]+(?:Incompatible changes and migration|Migration)[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/imu
+  const note = /^## Notes[ \t]*\r?\n\s*Migration: ([^\r\n]+)/mu.exec(body)?.[1].trim();
+  const text = note ?? /^##[ \t]+(?:Incompatible changes and migration|Migration)[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/imu
     .exec(body)?.[1].trim();
   if (!text || /^none\.?$/iu.test(text)) return undefined;
   return text.replace(/\r?\n/gu, '\n  ');
