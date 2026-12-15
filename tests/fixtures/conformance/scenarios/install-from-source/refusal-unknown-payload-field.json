@@ -1,5 +1,5 @@
 {
-  "verb": "harness-rollback",
+  "verb": "install-from-source",
   "name": "unknown payload field",
   "kind": "refusal",
   "args": [
