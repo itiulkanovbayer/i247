@@ -1,8 +1,9 @@
-Source SHA: [`aa4553b`](https://github.com/maddevsio/i247/commit/aa4553b90b318e7a788a96de1e395f1cda6ad901)
-Integration SHA: [`aa4553b`](https://github.com/maddevsio/i247/commit/aa4553b90b318e7a788a96de1e395f1cda6ad901)
+Source SHA: [`242e99e`](https://github.com/maddevsio/i247/commit/242e99e4b6745d47fa3d9ee35106542829475a2f)
+Integration SHA: [`242e99e`](https://github.com/maddevsio/i247/commit/242e99e4b6745d47fa3d9ee35106542829475a2f)
 
 ## Changes
 
+- Handle blank separators in paginated release CI reads ([PR #1087](https://github.com/maddevsio/i247/pull/1087), [issue #1086](https://github.com/maddevsio/i247/issues/1086), [`242e99e`](https://github.com/maddevsio/i247/commit/242e99e4b6745d47fa3d9ee35106542829475a2f))
 - Adopt GitHub App config and remove obsolete installation guidance ([PR #1083](https://github.com/maddevsio/i247/pull/1083), [issue #1082](https://github.com/maddevsio/i247/issues/1082), [`aa4553b`](https://github.com/maddevsio/i247/commit/aa4553b90b318e7a788a96de1e395f1cda6ad901))
 - Support opt-in repository-scoped GitHub App identity ([PR #1080](https://github.com/maddevsio/i247/pull/1080), [issue #1077](https://github.com/maddevsio/i247/issues/1077), [`90b542d`](https://github.com/maddevsio/i247/commit/90b542dbefc4244420a35dc722f0ac71922aafe3))
 - Recover the schedule loop after runtime activation ([PR #1079](https://github.com/maddevsio/i247/pull/1079), [issue #1075](https://github.com/maddevsio/i247/issues/1075), [`b495155`](https://github.com/maddevsio/i247/commit/b495155e8e1aea46ede39e78649dcf04d165d646))
