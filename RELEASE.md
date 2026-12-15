@@ -10,6 +10,9 @@ Integration SHA: [`aa4553b`](https://github.com/maddevsio/i247/commit/aa4553b90b
 
 ## Incompatible changes and migration
 
-- GitHub App authentication is opt-in. If you continue to use gh, no migration is required. Before switching the writer for a resource to an App, finish or reconcile outstanding publications on that resource using the previous GitHub identity. Then enable the App. Completed publication history remains readable. When adopting the new github block, move githubReadiness to github.readiness.
+- GitHub App authentication is opt-in. If you continue to use gh, no migration is required. Before switching the writer for a resource to an App, finish or reconcile outstanding publications on that resource using the previous GitHub identity. Then enable the App. Completed publication history remains readable. When adopting the new `github` block, move the full `githubReadiness` block to `github.readiness`, including `trustedApprovers` and any `bodyWriter` settings.
+
+- After updating, restart any scheduler loop started before this fix once through its stable launcher or supervisor. Verify that the replacement reports the new runtime SHA and completes a successful pass in `i247 schedule status`.
+- Rename `HARNESS_RUNTIME` to `I247_RUNTIME` in launch environments and `harnessSmoke` to `runtimeSmoke` in YAML. Keep the existing runtime directory and pointers. Replace `i247 harness-install` with `i247 install-from-source` and `i247 harness-rollback` with `i247 rollback`.
 
 Thanks to @i247-automation[bot], @blitz-1306, @puzanov for contributing to this release!
