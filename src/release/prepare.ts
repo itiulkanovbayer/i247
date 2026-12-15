@@ -1,7 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { withSelectedGithubIdentity } from '../github/app-identity.ts';
+import { appLogin } from '../github/accounting.ts';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run as command } from '../../scripts/build/launcher-state.mjs';
+import { releaseChanges } from './changes.ts';
+import { renderNotes } from './notes.ts';
 import { github, pages } from './github.ts';
 import { isReleaseTag, releaseVersion, repository } from './version.ts';
 
@@ -21,7 +25,19 @@ function changeBase(): string {
   return run('git', 'rev-parse', 'FETCH_HEAD^{commit}');
 }
 
-try {
+async function releaseProject() {
+  if (!process.env.I247_GITHUB_IDENTITY && !process.env.I247_ENV_FILE) return;
+  const { tsImport } = await import('tsx/esm/api');
+  const module = await tsImport('../config/tracked-config.ts', import.meta.url) as typeof import('../config/tracked-config.ts');
+  const project = module.readTrackedConfig(join(root, 'i247.yaml'));
+  if (project.githubReadiness?.repository !== repository) throw new Error(`Release configuration must target ${repository}`);
+  return project;
+}
+
+try { await withSelectedGithubIdentity(await releaseProject(), prepareRelease); }
+finally { rmSync(worktree, { recursive: true, force: true }); }
+
+function prepareRelease() {
   const origin = run('git', 'remote', 'get-url', '--push', 'origin');
   if (!['https://github.com/', 'git@github.com:', 'ssh://git@github.com/'].some(prefix =>
     origin === `${prefix}${repository}` || origin === `${prefix}${repository}.git`)) {
@@ -35,8 +51,13 @@ try {
   const version = releaseVersion(baseline, tags, process.env.I247_RELEASE_VERSION);
   if (tags.includes(`v${version}`)) throw new Error(`Release tag v${version} already exists`);
   const branch = `release/${version}-${dev.slice(0, releaseBranchShaLength)}`;
-  const notes = run('git', 'log', '--format=- %s (%h)', `${changeBase()}..${dev}`);
-  const manifest = `# i247 v${version}\n\nIntegration SHA: ${dev}\n\n## Changes\n\n${notes}\n\n## Incompatible changes and migration\n\nReview the changes and replace this placeholder with migration instructions or “None”.\n`;
+  const commits = run('git', 'rev-list', '--first-parent', `${changeBase()}..${dev}`).split('\n').filter(Boolean);
+  const manifest = renderNotes(dev, releaseChanges(commits));
+  if (process.env.I247_RELEASE_NOTES_PREVIEW === '1') console.log(manifest);
+  else preparePull(dev, branch, version, manifest);
+}
+
+function preparePull(dev: string, branch: string, version: string, manifest: string) {
   run('git', 'worktree', 'add', '--detach', worktree, dev);
   try {
     const exec = (cmd: string, ...args: string[]) => command(worktree, cmd, args);
@@ -45,11 +66,16 @@ try {
     exec('git', 'add', 'package.json', 'package-lock.json', 'RELEASE.md');
     exec('git', 'commit', '-m', `Prepare i247 v${version}`);
     exec('git', 'push', 'origin', `HEAD:refs/heads/${branch}`);
-    console.log(github('pr', 'create', '--repo', repository, '--base', 'main', '--head', branch,
-      '--title', `Release i247 v${version}`, '--body-file', join(worktree, 'RELEASE.md')));
+    console.log(openReleasePull(branch, version, join(worktree, 'RELEASE.md')));
   } finally {
     run('git', 'worktree', 'remove', '--force', worktree);
   }
-} finally {
-  rmSync(worktree, { recursive: true, force: true });
+}
+
+function openReleasePull(branch: string, version: string, notes: string) {
+  const title = `Release i247 v${version}`;
+  if (appLogin()) return github('api', `repos/${repository}/pulls`, '--method', 'POST',
+    '-f', 'base=main', '-f', `head=${branch}`, '-f', `title=${title}`, '-f', `body=${readFileSync(notes, 'utf8')}`, '--jq', '.html_url');
+  return github('pr', 'create', '--repo', repository, '--base', 'main', '--head', branch,
+    '--title', title, '--body-file', notes);
 }

@@ -1,7 +1,7 @@
 import { expect, it, vi, afterEach } from 'vitest';
 import { runCli } from '../../src/cli/cli.js';
 import { commandCatalog } from '../../src/cli/command-catalog.js';
-import * as runtime from '../../src/runtime/harness-runtime.js';
+import * as runtime from '../../src/runtime/verified-runtime.js';
 import { schemaFlags } from '../../src/cli/command-schema.js';
 import { cliInput } from '../../src/cli/input.js';
 
@@ -9,6 +9,7 @@ afterEach(() => vi.restoreAllMocks());
 it('shows every catalog verb and its flags without loading configuration or admitting writes', async () => {
   const output: string[] = [];
   for (const args of [[], ['--help'], ['--format', 'json'], ['help'], ['board', '--help', '--format', 'json', '--config', '/missing-config']]) await runCli(args, text => output.push(text));
+  expect(output[0]).not.toMatch(/harness-install|harness-rollback/);
   for (const entry of commandCatalog) {
     expect(output[0]).toContain(entry.name);
     expect(entry.inputs).not.toMatch(/\b[A-Z][A-Z_]*=/);
@@ -24,15 +25,17 @@ it('routes compatibility publication verbs through the existing trusted tool han
   }
 });
 it('routes explicit runtime actions with runtime and revision defaults', async () => {
-  const update = vi.spyOn(runtime, 'updateRuntime').mockImplementation(() => {});
+  const update = vi.spyOn(runtime, 'installFromSource').mockImplementation(() => {});
   const root = vi.spyOn(runtime, 'runtimeRoot').mockReturnValue('/tmp/default-runtime');
-  expect(() => runCli(['harness-install'], () => {})).toThrow('require --config');
-  await runCli(['harness-install', '--config', 'example.yaml'], () => {});
-  expect(update).toHaveBeenLastCalledWith('harness-install', '/tmp/default-runtime', 'example.yaml', 'origin/main', undefined, expect.any(Function));
-  expect(() => runCli(['harness-update'], () => {})).toThrow('Unknown command');
+  expect(() => runCli(['install-from-source'], () => {})).toThrow('require --config');
+  await runCli(['install-from-source', '--config', 'example.yaml'], () => {});
+  expect(update).toHaveBeenLastCalledWith('/tmp/default-runtime', 'example.yaml', 'origin/main', undefined, expect.any(Function));
+  for (const command of ['harness-install', 'harness-rollback']) {
+    expect(() => runCli([command], () => {})).toThrow('Unknown command');
+  }
   expect(root).toHaveBeenCalledOnce();
   update.mockImplementation(() => { throw new Error('runtime failed'); });
-  expect(() => runCli(['harness-install', '--config', 'example.yaml'], () => {})).toThrow('runtime failed');
+  expect(() => runCli(['install-from-source', '--config', 'example.yaml'], () => {})).toThrow('runtime failed');
 });
 
 it.each(commandCatalog)('parses the advertised $name usage', entry => {

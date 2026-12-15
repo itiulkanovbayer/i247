@@ -1,3 +1,4 @@
+import { requireAppLinkedIssue } from './linked-issue.js';
 import type { Actor } from '../config/authorization.js';
 import { observePr, verifyBodyWriter, type PrObservation, type ReadinessConfig } from './observation.js';
 import type { PublicationObservations } from './publication-types.js';
@@ -8,6 +9,7 @@ export function observePublication(config: ReadinessConfig, number: number, acto
   if (!observed) retirePublications(config, config.issue, true);
   if (!observed) verifyBodyWriter(config);
   const first = observed ?? observePr(config, number);
+  requireAppLinkedIssue(config, first.pull.body);
   return first;
 }
 
@@ -22,6 +24,6 @@ export function observeCheckedPr(config: ReadinessConfig, number: number, observ
   if (observations) observations.writerVerified = true;
 
   const observed = observations?.candidate?.pull.number === number ? observations.candidate : observePr(config, number);
+  requireAppLinkedIssue(config, observed.pull.body);
   return observed;
 }
-
