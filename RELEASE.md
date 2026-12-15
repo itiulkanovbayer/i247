@@ -9,6 +9,8 @@ Integration SHA: [`90b542d`](https://github.com/maddevsio/i247/commit/90b542dbef
 
 ## Incompatible changes and migration
 
+- After upgrading, restart any i247 schedule loop that was already running before this release. Then verify the first successful pass on the new runtime. A process started on an older version cannot report its startup revision or perform the new supervised handoff.
+
 - GitHub App authentication is opt-in. If you continue to use gh, no migration is required. Before switching the writer for a resource to an App, finish or reconcile outstanding publications on that resource using the previous GitHub identity. Then enable the App. Completed publication history remains readable. When adopting the new github block, move githubReadiness to github.readiness.
 
 Thanks to @blitz-1306, @puzanov for contributing to this release!
