@@ -9,4 +9,4 @@ Integration SHA: 9d83cc3e5b695d4452fc41f3735d656eee73da52
 
 ## Incompatible changes and migration
 
-Review the changes and replace this placeholder with migration instructions or “None”.
+Source checkouts no longer pull upstream during delivery. Use an explicit update to advance your installed revision. For a new installation, use the installer in this release, then run i247 hello from your project. Use i247 update --check to look for a release before explicitly updating.
