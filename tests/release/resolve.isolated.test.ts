@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { run } from '../../scripts/build/launcher-state.mjs';
-import { api, github, pages } from '../../src/release/github.ts';
-import { releaseVersion, repository } from '../../src/release/version.ts';
+import { api, github, pages } from '../../tools/release/github.ts';
+import { repository } from '../../src/release/version.ts';
+import { releaseVersion } from '../../tools/release/version.ts';
 
 vi.mock('../../scripts/build/launcher-state.mjs');
-vi.mock('../../src/release/github.ts');
+vi.mock('../../tools/release/github.ts');
 const git = vi.mocked(run);
 const rest = vi.mocked(api);
 const pagesMock = vi.mocked(pages);
@@ -33,11 +34,11 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-test('bumps patch in 0.x, compares numerically and bumps minor after 1.0', () => {
-  expect(releaseVersion('0.1.0', ['other', 'v0.2.9', 'v0.2.10', 'v0.2.10'], '')).toBe('0.2.11');
-  expect(releaseVersion('1.2.8', ['v1.2.7'])).toBe('1.3.0');
-  expect(releaseVersion('0.1.0', [], '0.2.0')).toBe('0.2.0');
-  expect(() => releaseVersion('0.1.0', [], '0.02.0')).toThrow('stable SemVer');
+test('validates pinned stable versions against numeric tags and an optional assertion', () => {
+  expect(releaseVersion('0.2.11', ['other', 'v0.2.9', 'v0.2.10'])).toBe('0.2.11');
+  expect(releaseVersion('1.2.8', ['v1.2.7'], '1.2.8')).toBe('1.2.8');
+  expect(() => releaseVersion('0.02.0', [])).toThrow('stable SemVer');
+  expect(() => releaseVersion(undefined, [])).toThrow('stable SemVer');
 });
 
 function trigger(overrides = {}) {
@@ -61,7 +62,7 @@ function releasePr(overrides = {}) {
 test.each(['GITHUB_EVENT_PATH', 'GITHUB_OUTPUT'])('requires %s from Actions', async path => {
   trigger();
   vi.stubEnv(path, undefined);
-  await expect(import('../../src/release/resolve.ts')).rejects.toThrow('event and output paths are required');
+  await expect(import('../../tools/release/resolve.ts')).rejects.toThrow('event and output paths are required');
 });
 
 test.each([
@@ -69,7 +70,7 @@ test.each([
   { conclusion: 'failure' }, { head_branch: 'dev' }, { head_repository: null },
 ])('ignores an ineligible check run %o', async override => {
   const output = trigger(override);
-  await import('../../src/release/resolve.ts');
+  await import('../../tools/release/resolve.ts');
   expect(pagesMock).not.toHaveBeenCalled();
   expect(readFileSync(output, 'utf8')).toBe('');
 });
@@ -81,7 +82,7 @@ test('ignores ordinary merges and other PR associations', async () => {
     releasePr({ base: { ref: 'dev' } }), releasePr({ head: { repo: null } }),
     releasePr({ head: { repo: { full_name: repository }, ref: 'feature' } }),
   ]);
-  await import('../../src/release/resolve.ts');
+  await import('../../tools/release/resolve.ts');
   expect(git).not.toHaveBeenCalled();
 });
 
@@ -89,7 +90,7 @@ test('uses the recorded checked commit and the edited version after main advance
   const output = trigger();
   pagesMock.mockReturnValue([releasePr()]);
   git.mockReturnValueOnce('RELEASE.md').mockReturnValueOnce(JSON.stringify({ version })).mockReturnValueOnce(notes);
-  await import('../../src/release/resolve.ts');
+  await import('../../tools/release/resolve.ts');
   expect(pagesMock).toHaveBeenCalledWith(`commits/${sha}/pulls?per_page=100`);
   expect(git.mock.calls.map(([, , args]) => args as unknown)).toEqual([
     ['diff', '--name-only', `${sha}^1`, sha, '--', 'RELEASE.md'],
@@ -108,7 +109,7 @@ test.each([
   trigger();
   pagesMock.mockReturnValue([releasePr()]);
   git.mockReturnValueOnce(changed).mockReturnValueOnce(JSON.stringify({ version: selected })).mockReturnValueOnce('');
-  await expect(import('../../src/release/resolve.ts')).rejects.toThrow(message);
+  await expect(import('../../tools/release/resolve.ts')).rejects.toThrow(message);
 });
 
 test('rejects unreviewed migration notes', async () => {
@@ -116,25 +117,26 @@ test('rejects unreviewed migration notes', async () => {
   pagesMock.mockReturnValue([releasePr()]);
   git.mockReturnValueOnce('RELEASE.md').mockReturnValueOnce(JSON.stringify({ version }))
     .mockReturnValueOnce(`${notes}\nreplace this placeholder`);
-  await expect(import('../../src/release/resolve.ts')).rejects.toThrow('must be present and free of the migration placeholder');
+  await expect(import('../../tools/release/resolve.ts')).rejects.toThrow('must be present and free of the migration placeholder');
 });
 
 test('rejects malformed or ambiguous event identity', async () => {
   trigger({ head_sha: 'main' });
-  await expect(import('../../src/release/resolve.ts')).rejects.toThrow('checked main commit SHA');
+  await expect(import('../../tools/release/resolve.ts')).rejects.toThrow('checked main commit SHA');
   vi.resetModules();
   trigger();
   pagesMock.mockReturnValue([releasePr(), releasePr({ number: 18 })]);
-  await expect(import('../../src/release/resolve.ts')).rejects.toThrow('Ambiguous release PR');
+  await expect(import('../../tools/release/resolve.ts')).rejects.toThrow('Ambiguous release PR');
 });
 
 function releaseAssets() {
   const archive = 'checked archive';
   const sha256 = createHash('sha256').update(archive).digest('hex');
   writeFileSync(join(directory, artifact), archive);
-  writeFileSync(join(directory, 'install-i247.sh'), 'pinned installer');
+  const installer = 'pinned installer';
+  writeFileSync(join(directory, 'install-i247.sh'), installer);
   writeFileSync(join(directory, `${artifact}.sha256`), `${sha256}  ${artifact}\n`);
-  writeFileSync(join(directory, 'release.json'), JSON.stringify({ artifact, sha256, sha, version }));
+  writeFileSync(join(directory, 'release.json'), JSON.stringify({ artifact, sha256, sha, version, installer: { protocol: 1, sha256: createHash('sha256').update(installer).digest('hex') } }));
   vi.spyOn(process, 'argv', 'get').mockReturnValue(['node', 'publish.mjs', directory, sha, version]);
 }
 
@@ -162,7 +164,7 @@ describe('publication', () => {
   test('creates an exact tag, drafts the release and uploads every asset before publication', async () => {
     rest.mockReturnValueOnce([{ ...ref(), ref: `refs/tags/${tag}0` }]).mockReturnValueOnce(ref())
       .mockReturnValueOnce(existingRelease({ draft: true, assets: [] })).mockReturnValueOnce(existingRelease());
-    await import('../../src/release/publish.ts');
+    await import('../../tools/release/publish.ts');
     expect(rest).toHaveBeenCalledWith('git/refs', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`);
     expect(rest).toHaveBeenCalledWith('releases', '-f', `tag_name=${tag}`, '-f', `target_commitish=${sha}`,
       '-f', `name=i247 ${tag}`, '-F', 'draft=true', '-f', `body=Source SHA: ${sha}\n\n${notes}`);
@@ -170,22 +172,21 @@ describe('publication', () => {
     expect(rest).toHaveBeenLastCalledWith('releases/1', '-X', 'PATCH', '-F', 'draft=false');
   });
 
-  test('replaces the prepared source link with the checked package revision', async () => {
+  test('publishes one source identity and retains the prepared integration link', async () => {
     const integration = `[\`bbbbbbb\`](https://github.com/maddevsio/i247/commit/${previous})`;
-    const source = `[\`aaaaaaa\`](https://github.com/maddevsio/i247/commit/${sha})`;
     git.mockReturnValueOnce(`Source SHA: ${integration}\nIntegration SHA: ${integration}\n\n${notes}`);
     rest.mockReturnValueOnce([ref()]).mockReturnValueOnce(existingRelease({ draft: true, assets: [] }))
       .mockReturnValueOnce(existingRelease());
-    await import('../../src/release/publish.ts');
+    await import('../../tools/release/publish.ts');
     expect(rest.mock.calls[1].at(-1)).toBe(
-      `body=Source SHA: ${sha}\n\nSource SHA: ${source}\nIntegration SHA: ${integration}\n\n${notes}`,
+      `body=Source SHA: ${sha}\n\nIntegration SHA: ${integration}\n\n${notes}`,
     );
   });
 
   test('returns the existing release on an identical retry without changing assets', async () => {
     rest.mockReturnValue([ref()]);
     pagesMock.mockReturnValue([existingRelease()]);
-    await import('../../src/release/publish.ts');
+    await import('../../tools/release/publish.ts');
     expect(console.log).toHaveBeenCalledWith('release-url');
     expect(rest).toHaveBeenCalledTimes(1);
     expect(gh).not.toHaveBeenCalled();
@@ -195,7 +196,7 @@ describe('publication', () => {
     const hash = createHash('sha256').update(readFileSync(join(directory, artifact))).digest('hex');
     rest.mockReturnValueOnce([ref()]).mockReturnValueOnce(existingRelease());
     pagesMock.mockReturnValue([existingRelease({ draft: true, assets: [{ name: artifact, digest: `sha256:${hash}` }] })]);
-    await import('../../src/release/publish.ts');
+    await import('../../tools/release/publish.ts');
     expect(gh).toHaveBeenCalledTimes(3);
     expect(rest).toHaveBeenLastCalledWith('releases/1', '-X', 'PATCH', '-F', 'draft=false');
   });
@@ -205,7 +206,7 @@ describe('publication', () => {
     rest.mockReturnValue([ref()]);
     pagesMock.mockReturnValue([draft]);
     gh.mockImplementationOnce(() => { throw new Error('502 Bad Gateway'); });
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow('502 Bad Gateway');
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow('502 Bad Gateway');
     expect(rest).not.toHaveBeenCalledWith('releases/1', '-X', 'PATCH', '-F', 'draft=false');
 
     vi.resetModules();
@@ -213,7 +214,7 @@ describe('publication', () => {
     const failedDraft = { ...draft, assets: [starter] };
     pagesMock.mockReturnValue([failedDraft]);
     rest.mockReturnValueOnce([ref()]).mockReturnValueOnce(failedDraft).mockReturnValueOnce(existingRelease());
-    await import('../../src/release/publish.ts');
+    await import('../../tools/release/publish.ts');
     expect(rest).toHaveBeenCalledWith('releases/1');
     expect(gh).toHaveBeenNthCalledWith(1, 'api', `repos/${repository}/releases/assets/42`, '-X', 'DELETE');
     expect(gh).toHaveBeenNthCalledWith(2, 'release', 'upload', tag, join(directory, artifact), '--repo', repository);
@@ -227,30 +228,31 @@ describe('publication conflicts', () => {
 
   test.each([
     ['sha', previous], ['version', '0.2.0'], ['artifact', 'other.tgz'], ['sha256', 'incorrect'],
+    ['installer', undefined], ['installer', { protocol: 2 }], ['installer', { protocol: 1, sha256: 'incorrect' }],
   ])('rejects a mismatched packaged %s before making GitHub calls', async (field, value) => {
     const metadataPath = join(directory, 'release.json');
     const clean: unknown = JSON.parse(readFileSync(metadataPath, 'utf8'));
     writeFileSync(metadataPath, JSON.stringify({ ...clean as object, [field]: value }));
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow('Release assets do not match');
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow('Release assets do not match');
     expect(rest).not.toHaveBeenCalled();
   });
 
   test('rejects a mismatched checksum file', async () => {
     writeFileSync(join(directory, `${artifact}.sha256`), 'incorrect');
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow('Release assets do not match');
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow('Release assets do not match');
     expect(rest).not.toHaveBeenCalled();
   });
 
   test('refuses a published release whose source tag was removed', async () => {
     rest.mockReturnValue([]);
     pagesMock.mockReturnValue([existingRelease()]);
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow('missing its tag or required assets');
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow('missing its tag or required assets');
     expect(rest).toHaveBeenCalledTimes(1);
   });
 
   test('refuses to replace an existing tag at a different commit', async () => {
     rest.mockReturnValue([ref(previous)]);
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow(previous);
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow(previous);
     expect(rest).toHaveBeenCalledTimes(1);
     expect(gh).not.toHaveBeenCalled();
   });
@@ -263,7 +265,7 @@ describe('publication conflicts', () => {
   ])('refuses conflicting existing release or asset %#', async (existing, message) => {
     rest.mockReturnValue([ref()]);
     pagesMock.mockReturnValue([existing]);
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow(message);
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow(message);
     expect(rest).toHaveBeenCalledTimes(1);
     expect(gh).not.toHaveBeenCalled();
   });
@@ -277,7 +279,7 @@ describe('starter recovery conflicts', () => {
   ])('refuses to delete an unverified starter %#', async changes => {
     rest.mockReturnValue([ref()]);
     pagesMock.mockReturnValue([existingRelease({ draft: true, assets: [{ ...starter, ...changes }] })]);
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow('Conflicting draft asset');
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow('Conflicting draft asset');
     expect(rest).toHaveBeenCalledTimes(1);
     expect(gh).not.toHaveBeenCalled();
   });
@@ -290,7 +292,7 @@ describe('starter recovery conflicts', () => {
     const draft = existingRelease({ draft: true, assets: [starter] });
     pagesMock.mockReturnValue([draft]);
     rest.mockReturnValueOnce([ref()]).mockReturnValueOnce({ ...draft, ...changes });
-    await expect(import('../../src/release/publish.ts')).rejects.toThrow('Conflicting draft asset');
+    await expect(import('../../tools/release/publish.ts')).rejects.toThrow('Conflicting draft asset');
     expect(rest).toHaveBeenLastCalledWith('releases/1');
     expect(gh).not.toHaveBeenCalled();
   });

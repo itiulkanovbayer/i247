@@ -1,7 +1,7 @@
 .PHONY: help setup dependencies build typecheck lint lint-fix test conformance duplicates deadcode health quick check ci-check docs docs-refresh
 
 help:
-	@printf '%s\n' 'Repository: make setup | check | quick | conformance | build | typecheck | lint | lint-fix | test | duplicates | deadcode | health | placement | docs | docs-refresh | install-from-source | release' 'Hosted CI: make ci-check PHASE=identity|plan|install|gates|smoke|conformance|summary' 'Factory commands: i247 --help'
+	@printf '%s\n' 'Repository: make setup | check | quick | conformance | build | typecheck | lint | lint-fix | test | duplicates | deadcode | health | placement | docs | docs-refresh | install-from-source | package-check | release' 'Hosted CI: make ci-check PHASE=identity|plan|install|gates|smoke|conformance|summary' 'Factory commands: i247 --help'
 
 setup:
 	@sh scripts/check-prerequisites.sh
@@ -73,7 +73,12 @@ release: export I247_RELEASE_BASE := $(value BASE_SHA)
 release: export I247_RELEASE_MERGE := $(value MERGE_SHA)
 release:
 	@if [ -n "$$I247_RELEASE_PR$$I247_RELEASE_DRY_RUN$$I247_RELEASE_HEAD$$I247_RELEASE_BASE$$I247_RELEASE_MERGE" ]; then \
-		node --experimental-strip-types src/release/ci-main.ts; \
+		node --experimental-strip-types tools/release/ci-main.ts; \
 	else \
-		node --experimental-strip-types src/release/prepare.ts; \
+		node --experimental-strip-types tools/release/prepare.ts; \
 	fi
+
+.PHONY: package-check
+package-check: export ARCHIVE := $(value ARCHIVE)
+package-check:
+	@node --experimental-strip-types --input-type=module -e 'import { sourceInventory } from "./tools/package/package-policy.ts"; import { checkArchive } from "./tools/package/package-archive.ts"; import { execFileSync } from "node:child_process"; import { resolve } from "node:path"; const root = process.cwd(); const archive = process.env.ARCHIVE; if (archive) checkArchive(root, resolve(archive), root, execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()); else sourceInventory(root);'

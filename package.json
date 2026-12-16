@@ -1,6 +1,6 @@
 {
   "name": "i247",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -25,10 +25,10 @@
     "adr": "node --import tsx src/adr/check-main.ts",
     "healthgate": "npm run health -- --check",
     "quick": "node --import tsx src/quality/quick-check-main.ts",
-    "organisation": "node --import tsx src/quality/organisation-main.ts",
+    "organisation": "node --import tsx tools/documentation/organisation-main.ts",
     "prepack": "node scripts/build/build.mjs --package",
-    "docs": "node --import tsx src/quality/organisation-main.ts",
-    "docs-refresh": "node --import tsx src/quality/organisation-main.ts --refresh",
+    "docs": "node --import tsx tools/documentation/organisation-main.ts",
+    "docs-refresh": "node --import tsx tools/documentation/organisation-main.ts --refresh",
     "prequick": "node --import tsx src/quality/local-check-main.ts",
     "precheck": "node --import tsx src/quality/local-check-main.ts"
   },
@@ -37,7 +37,6 @@
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },
-  "bundleDependencies": true,
   "devDependencies": {
     "@rolldown/binding-wasm32-wasi": "1.2.18",
     "@types/node": "22.20.5",
@@ -53,15 +52,13 @@
     "vitest": "5.1.0"
   },
   "files": [
-    "bin/",
-    "scripts/build/",
-    "examples/config/",
+    "bin/i247.mjs",
+    "scripts/build/build.mjs",
+    "scripts/build/launcher-state.mjs",
+    "i247.bootstrap.yaml",
     "dist/",
-    "docs/",
-    "README.md",
     "!dist/.build-stamp.json",
     "!dist/code-quality/",
-    "!dist/npm-cache-scenarios.json",
-    "i247.bootstrap.yaml"
+    "!dist/npm-cache-scenarios.json"
   ]
 }

@@ -5,10 +5,10 @@ import { temporaryDirectory } from '../fixtures/temp-directory.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { run } from '../../scripts/build/launcher-state.mjs';
-import { api, github, pages } from '../../src/release/github.ts';
+import { api, github, pages } from '../../tools/release/github.ts';
 
 vi.mock('../../scripts/build/launcher-state.mjs');
-vi.mock('../../src/release/github.ts');
+vi.mock('../../tools/release/github.ts');
 const command = vi.mocked(run);
 const dev = 'a'.repeat(40);
 const root = process.cwd();
@@ -24,14 +24,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function proposal(override: string, tags: string) {
-  vi.stubEnv('I247_RELEASE_VERSION', override);
+function preview() {
+  vi.stubEnv('I247_RELEASE_NOTES_PREVIEW', '1');
   command.mockReturnValueOnce('git@github.com:maddevsio/i247.git').mockReturnValueOnce('')
-    .mockReturnValueOnce(dev).mockReturnValueOnce(tags).mockReturnValueOnce('{"version":"0.1.0"}');
+    .mockReturnValueOnce(dev);
 }
 
-test.each([['', '0.1.9'], ['0.2.0', '0.2.0']])('opens a release PR with proposal override %o', async (override, version) => {
-  proposal(override, `${dev}\trefs/tags/v0.1.8\n`);
+function proposal(assertion: string, tags: string, version = '0.1.3', lockVersion = version, rootVersion = lockVersion) {
+  vi.stubEnv('I247_RELEASE_VERSION', assertion);
+  command.mockReturnValueOnce('git@github.com:maddevsio/i247.git').mockReturnValueOnce('')
+    .mockReturnValueOnce(dev).mockReturnValueOnce(tags).mockReturnValueOnce(JSON.stringify({ version }))
+    .mockReturnValueOnce(JSON.stringify({ version: lockVersion, packages: rootVersion === 'missing' ? undefined : { '': { version: rootVersion } } }));
+}
+
+test.each(['', '0.1.3'])('opens a release PR with VERSION assertion %o', async assertion => {
+  const version = '0.1.3';
+  proposal(assertion, `${dev}\trefs/tags/v0.1.2\n`);
   command.mockReturnValueOnce(dev).mockReturnValue('');
   vi.mocked(pages).mockReturnValueOnce([]).mockReturnValueOnce([pull(17, 'Advance delivery', 'Closes #23')]);
   vi.mocked(api).mockReturnValue({ number: 23, html_url: 'issue-url', user: { login: 'Alice' } });
@@ -43,11 +51,11 @@ test.each([['', '0.1.9'], ['0.2.0', '0.2.0']])('opens a release PR with proposal
     expect(notes).not.toContain('migration');
     return 'release-pr-url';
   });
-  await import('../../src/release/prepare.ts');
+  await import('../../tools/release/prepare.ts');
   const branch = `release/${version}-${dev.slice(0, 12)}`;
-  expect(command).toHaveBeenCalledWith(expect.any(String), 'npm', [
-    'version', version, '--no-git-tag-version', '--ignore-scripts', '--allow-same-version',
-  ]);
+  expect(command).toHaveBeenCalledWith(root, 'git', ['worktree', 'add', '--detach', expect.any(String), dev]);
+  expect(command).toHaveBeenCalledWith(expect.any(String), 'git', ['add', 'RELEASE.md']);
+  expect(command.mock.calls.every(([, executable]) => executable === 'git')).toBe(true);
   expect(command).toHaveBeenCalledWith(expect.any(String), 'git', ['push', 'origin', `HEAD:refs/heads/${branch}`]);
   expect(github).toHaveBeenCalledWith(
     'pr', 'create', '--repo', 'maddevsio/i247', '--base', 'main', '--head', branch,
@@ -57,15 +65,32 @@ test.each([['', '0.1.9'], ['0.2.0', '0.2.0']])('opens a release PR with proposal
   expect(console.log).toHaveBeenCalledWith('release-pr-url');
 });
 
-test('refuses a version already reserved by a remote tag', async () => {
-  proposal('0.2.0', `${dev}\trefs/tags/v0.2.0`);
-  await expect(import('../../src/release/prepare.ts')).rejects.toThrow('tag v0.2.0 already exists');
-  expect(command).toHaveBeenCalledTimes(5);
+test.each([
+  ['', '0.1.3', '0.1.3', '0.1.3', '0.1.3', 'already exists'],
+  ['', '0.1.4', '0.1.3', '0.1.3', '0.1.3', 'below an existing stable tag'],
+  ['0.1.4', '0.1.2', '0.1.3', '0.1.3', '0.1.3', 'does not match pinned dev version'],
+  ['', '0.1.2', '0.1.03', '0.1.03', '0.1.03', 'stable SemVer'],
+])('refuses invalid release inputs without remote writes (%#)', async (assertion, tag, version, lock, rootLock, error) => {
+  proposal(assertion, `${dev}\trefs/tags/v${tag}`, version, lock, rootLock);
+  await expect(import('../../tools/release/prepare.ts')).rejects.toThrow(error);
+  expect(command.mock.calls.every(([, , [verb]]) => verb !== 'push')).toBe(true);
+  expect(github).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['0.1.2', '0.1.3'],
+  ['0.1.3', '0.1.2'],
+  ['0.1.3', 'missing'],
+])('refuses mismatched lockfile versions %s and %s before preparing a worktree', async (lock, rootLock) => {
+  proposal('', '', '0.1.3', lock, rootLock);
+  await expect(import('../../tools/release/prepare.ts')).rejects.toThrow('matching versions');
+  expect(command).toHaveBeenLastCalledWith(root, 'git', ['show', `${dev}:package-lock.json`]);
+  expect(github).not.toHaveBeenCalled();
 });
 
 test('refuses to prepare a release from another repository', async () => {
   command.mockReturnValueOnce('https://github.com/maddevsio/i247-fork');
-  await expect(import('../../src/release/prepare.ts')).rejects.toThrow('Origin push URL');
+  await expect(import('../../tools/release/prepare.ts')).rejects.toThrow('Origin push URL');
   expect(command).toHaveBeenCalledTimes(1);
 });
 
@@ -83,7 +108,7 @@ test('uses the most recently published stable version as the changelog base', as
   vi.mocked(pages).mockReturnValue(releases);
   command.mockReturnValueOnce('').mockReturnValueOnce(released);
   command.mockReturnValue('');
-  await import('../../src/release/prepare.ts');
+  await import('../../tools/release/prepare.ts');
   expect(command).toHaveBeenCalledWith(root, 'git', ['fetch', '--no-tags', 'origin', 'refs/tags/v0.2.0']);
   expect(command).toHaveBeenCalledWith(root, 'git', ['rev-list', '--first-parent', `${released}..${dev}`]);
 });
@@ -94,8 +119,7 @@ function pull(number: number, title: string, body: string | null, extra = {}) {
 }
 
 test('previews the normal release notes with optional sections and no release writes', async () => {
-  proposal('', '');
-  vi.stubEnv('I247_RELEASE_NOTES_PREVIEW', '1');
+  preview();
   command.mockReturnValueOnce(dev);
   const migration = pull(17, 'Advance delivery', '## Migration\nMove the configuration.\nThen restart.\n## Notes\nIgnore this.');
   const plain = pull(18, 'Refresh help', null, { user: null });
@@ -106,7 +130,7 @@ test('previews the normal release notes with optional sections and no release wr
   vi.mocked(github).mockReturnValueOnce(JSON.stringify({
     number: 23, url: 'issue-url', author: { login: 'bob' },
   })).mockReturnValueOnce('');
-  await import('../../src/release/prepare.ts');
+  await import('../../tools/release/prepare.ts');
   expect(console.log).toHaveBeenCalledWith([
     `Source SHA: [\`aaaaaaa\`](https://github.com/maddevsio/i247/commit/${dev})`,
     `Integration SHA: [\`aaaaaaa\`](https://github.com/maddevsio/i247/commit/${dev})`,
@@ -121,8 +145,7 @@ test('previews the normal release notes with optional sections and no release wr
 });
 
 test('coalesces native and closing references and ignores a closing reference to a PR', async () => {
-  proposal('', '');
-  vi.stubEnv('I247_RELEASE_NOTES_PREVIEW', '1');
+  preview();
   command.mockReturnValueOnce(dev);
   const pr = pull(17, 'Advance delivery', [
     'Closes #23. Fixes #24. Resolves other/repo#25.', '## Migration', 'None.',
@@ -134,7 +157,7 @@ test('coalesces native and closing references and ignores a closing reference to
     number: 25, html_url: 'https://github.com/other/repo/issues/25', user: null,
   }));
   vi.mocked(api).mockReturnValueOnce({ number: 24, html_url: 'pr-url', pull_request: {}, user: null });
-  await import('../../src/release/prepare.ts');
+  await import('../../tools/release/prepare.ts');
   const notes: unknown = vi.mocked(console.log).mock.calls[0][0];
   expect(notes).toContain('[issue #23](https://github.com/maddevsio/i247/issues/23), [issue #25](https://github.com/other/repo/issues/25)');
   expect(notes).not.toMatch(/issue #24|migration|Thanks to/u);
@@ -157,7 +180,7 @@ test.each(['matched', 'different'])('handles a release App repository that is %s
     vi.spyOn(process, 'cwd').mockReturnValue(project.path);
     vi.stubEnv('I247_GITHUB_IDENTITY', 'bot');
     if (target === 'different') {
-      await expect(import('../../src/release/prepare.ts')).rejects.toThrow('Release configuration must target');
+      await expect(import('../../tools/release/prepare.ts')).rejects.toThrow('Release configuration must target');
       expect(command).not.toHaveBeenCalled();
       return;
     }
@@ -171,7 +194,7 @@ test.each(['matched', 'different'])('handles a release App repository that is %s
     command.mockReturnValueOnce(dev).mockReturnValue('');
     vi.mocked(pages).mockReturnValueOnce([]).mockReturnValueOnce([pull(17, 'App identity', '## Notes\n\nMigration: Set up the new writer.\n\n## Final acceptance\n')]);
     vi.mocked(github).mockReturnValueOnce('').mockReturnValueOnce('release-pr-url');
-    await import('../../src/release/prepare.ts');
+    await import('../../tools/release/prepare.ts');
     expect(github).toHaveBeenCalledWith('api', 'repos/maddevsio/i247/pulls', '--method', 'POST',
       '-f', 'base=main', '-f', expect.stringMatching(/^head=release\//), '-f', expect.stringMatching(/^title=Release/),
       '-f', expect.stringContaining('Set up the new writer.'), '--jq', '.html_url');
