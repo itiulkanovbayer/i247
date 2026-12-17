@@ -1,0 +1,3 @@
+Keep this preview read-only and use synthetic fixtures. Run the test command
+in README.md from the repository root. Preserve work item revision separately
+from the requirements digest and never infer admission from tracker state.
