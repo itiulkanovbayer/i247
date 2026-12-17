@@ -6,6 +6,9 @@ import { runCli } from './cli.js';
 import { GithubReserve, VerbRefusal } from '../model/verb-refusal.js';
 
 export async function runMain(args: string[], entry: string) {
+  const launcherPrefix = 2;
+  const command = args[0] === '--default-config' ? args.slice(launcherPrefix) : args;
+  if (command[0] === 'ado') return (await import('../ado/command.js')).runAdo(command.slice(1));
   await withGithubCommand(async () => {
     try {
       await waitForAdmission(() => runCli(args, (text) => { process.stdout.write(text); }));
