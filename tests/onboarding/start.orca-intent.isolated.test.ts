@@ -1,13 +1,13 @@
 import { asymmetric } from '../fixtures/assertions/asymmetric.js';
 import '../fixtures/onboarding/startup-mocks.js';
 import { afterEach, expect, it, vi } from 'vitest';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli/cli.js';
 import { setOwnerStop } from '../../src/state/resume.js';
 import { coreStore } from '../../src/config/state/core-store.js';
 import { probe } from '../../src/onboarding/process.js';
-import { withStartupFixture } from '../fixtures/onboarding/startup.js';
+import { installOrcaFixture, withStartupFixture } from '../fixtures/onboarding/startup.js';
 
 const read = vi.mocked(probe);
 const ready = JSON.stringify({ ok: true, result: { runtime: { state: 'ready', reachable: true } } });
@@ -22,9 +22,7 @@ async function invoke(...args: string[]) {
 }
 
 function advertiseOrca(root: string, session = 'chat') {
-  const exe = join(root, 'orca-ide');
-  writeFileSync(exe, '', { mode: 0o700 });
-  vi.stubEnv('ORCA_CLI_COMMAND', exe);
+  const exe = installOrcaFixture(root);
   vi.stubEnv('ORCA_AGENT_SESSION_ID', session);
   vi.stubEnv('ORCA_TERMINAL_HANDLE', undefined);
   vi.stubEnv('T3CODE_THREAD_ID', undefined);
@@ -43,17 +41,18 @@ it('offers explicit Orca planning without trusting the chat marker or probing an
       route: 'startup', ade: null, adeObservation: 'Local Orca runtime is ready. Caller identity is unverified.',
       next: `i247 startup --ade orca --config '${path}'`,
     });
+    vi.stubEnv('I247_INVOKED_LAUNCHER', join(fixture.root, 'bin', 'i247'));
     const explicit = ['startup', '--ade', 'orca', ...configFlag(path)];
     expect(await invoke(...explicit)).toContain('caller: unverified');
     const result = JSON.parse(await invoke(...explicit, '--format', 'json')) as unknown;
     expect(result).toMatchObject({
-      step: 'ade', checked: asymmetric.stringContaining('Orca role launch guidance is unavailable'),
+      step: 'orca-startup', checked: asymmetric.stringContaining('live readback'),
       orca: { caller: 'unverified', runtime: 'ready', config: path },
-      next: `i247 state status --config '${path}'`,
+      next: asymmetric.stringContaining('Choose an existing Orca workspace'),
     });
     expect(result).not.toHaveProperty('hostAction');
     expect(read.mock.calls.map(([command, args]) => [command, args])).toEqual(
-      Array.from({ length: 3 }, () => [exe, ['status', '--environment', 'local', '--json']]),
+      Array.from({ length: 5 }, () => [exe, ['status', '--environment', 'local', '--json']]),
     );
     expect(readFileSync(path, 'utf8')).toBe(before);
     const cwd = process.cwd();
