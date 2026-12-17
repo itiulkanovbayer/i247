@@ -1,0 +1,26 @@
+name: Azure Boards POC
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify PR head
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - run: make build
+      - run: make lint typecheck
+      - run: node --import tsx --test examples/azure-boards/*.test.mjs
+      - run: bin/i247 ado --help

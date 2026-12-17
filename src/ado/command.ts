@@ -1,4 +1,4 @@
-import { handoff } from './handoff.js';
+import { handoff, reviewRequest } from './handoff.js';
 import { coordinatorPlan } from './plan.js';
 import { parseArgs } from 'node:util';
 import { boards, BoardsError } from './client.js';
@@ -7,6 +7,7 @@ const showLength = 2, defaultLimit = 20, maxLimit = 200, failure = 2;
 const help = `i247 ado show ID [--project PROJECT]
 i247 ado plan ID [--project PROJECT]
 i247 ado handoff ID --snapshot ORG:ID:REV:SHA256 [--project PROJECT]
+i247 ado review ID --snapshot ORG:ID:REV:SHA256 --pr URL --head SHA [--project PROJECT]
 i247 ado list [--project PROJECT] [--wiql QUERY] [--top 1..200]
 Set ADO_MCP_ORG and ADO_MCP_AUTH_TOKEN (raw PAT). Optional ADO_PROJECT.
 Default query selects items assigned to @Me excluding Closed, Done and Removed.
@@ -21,11 +22,25 @@ function defaultQuery(project: string) {
 export async function adoCommand(args: string[], env = process.env, send = fetch) {
   if (!args.length || args.includes('--help')) return help;
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
+    pr: { type: 'string' }, head: { type: 'string' },
     snapshot: { type: 'string' }, project: { type: 'string' }, wiql: { type: 'string' }, top: { type: 'string' },
   } });
 
   const project = values.project ?? env.ADO_PROJECT ?? '';
   const client = boards(env.ADO_MCP_ORG ?? '', project, env.ADO_MCP_AUTH_TOKEN ?? '', send);
+  return route(client, positionals, values, project);
+}
+
+async function route(client: ReturnType<typeof boards>, positionals: string[],
+  values: { snapshot?: string; wiql?: string; top?: string; pr?: string; head?: string }, project: string) {
+  if (positionals[0] === 'review') {
+    const [, number] = positionals;
+    if (positionals.length !== showLength || !/^[1-9]\d*$/.test(number) ||
+      values.wiql !== undefined || values.top !== undefined) throw new BoardsError(help);
+    const plan = coordinatorPlan(await client.show(Number(number)));
+    return reviewRequest(plan, values.snapshot, values.pr ?? '', values.head ?? '');
+  }
+  if (values.pr !== undefined || values.head !== undefined) throw new BoardsError(help);
   return execute(client, positionals, values, project);
 }
 

@@ -122,3 +122,21 @@ test('handoff refuses missing snapshots, terminal and unknown states', async () 
     await assert.rejects(adoCommand(['handoff', '9', '--snapshot', snapshot], env, send), /not eligible/);
   }
 });
+
+test('review binds snapshot, PR and exact head without publishing', async () => {
+  const row = item(7);
+  const send = () => Response.json(row);
+  const { snapshot } = await adoCommand(['plan', '7'], env, send);
+  const pr = 'https://github.com/example/demo/pull/5';
+  const head = 'a'.repeat(40);
+  const review = (url, sha) => adoCommand(['review', '7', '--snapshot', snapshot,
+    '--pr', url, '--head', sha], env, send);
+  const result = await review(pr, head);
+  assert.equal(result.dispatched, false);
+  assert.equal(result.request.role, 'review');
+  assert.ok(result.request.task.includes(head) && result.request.task.includes(pr));
+  await assert.rejects(review(pr, 'abc'), /full lowercase/);
+  await assert.rejects(review(pr + '?secret', head), /GitHub/);
+  row.rev++;
+  await assert.rejects(review(pr, head), /Snapshot mismatch/);
+});

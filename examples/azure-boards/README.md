@@ -77,3 +77,14 @@ IDs in the private session. Compare both reported checkout SHAs with the intende
 commit before consolidating findings. Discard stale results. Plan mode and
 read-only instructions are not a filesystem sandbox. No tracker writes,
 implementation approval, or delivery decisions are part of this step.
+
+## Independent PR review
+
+Run `bin/i247 ado review 123 --snapshot "$SNAPSHOT" --pr "$PR_URL" --head "$HEAD_SHA"`.
+Obtain the full SHA from the intended GitHub PR. The command rechecks Boards
+and validates input syntax. It does not contact GitHub. The T3 host must
+verify the repository and PR belong to this task before submitting the request.
+Keep the request private. A reviewer must inspect the diff and recheck the head.
+Discard the result after any push or requirement change. A local agent report
+does not count as GitHub approval. The Azure Boards POC job tests the adapter
+on the PR head, not the merge candidate or the complete upstream suite.
