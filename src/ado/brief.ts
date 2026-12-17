@@ -4,8 +4,8 @@ import { requirementsText } from '../cli/markdown-source.js';
 
 const required = z.string().trim().min(1);
 const workItem = z.object({
-  id: z.number().int().positive(),
-  rev: z.number().int().positive(),
+  id: z.int().positive(),
+  rev: z.int().positive(),
   fields: z.object({
     'System.Title': required,
     'System.State': required,

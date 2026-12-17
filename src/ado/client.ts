@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { coordinatorPreview } from './brief.js';
 
-const id = z.number().int().positive();
+const timeoutMs = 30_000;
+const text = z.string();
+const id = z.int().positive();
 const queryResult = z.object({ workItems: z.array(z.object({ id })) });
 const fields = ['System.Title', 'System.State', 'System.WorkItemType'];
 const batch = z.object({ value: z.array(z.object({
@@ -15,15 +17,16 @@ export function boards(org: string, project: string, token: string, send = fetch
     throw new BoardsError('Check ADO_MCP_ORG, ADO_MCP_AUTH_TOKEN and project.');
   const scope = project ? encodeURIComponent(project) + '/' : '';
   const root = 'https://dev.azure.com/' + org + '/' + scope + '_apis/wit/';
-  async function read(route: string, body?: object) {
+  async function read(route: string, body?: object): Promise<unknown> {
     const response = await send(root + route + 'api-version=7.1', {
-      method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(30000),
+      method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
       headers: { Authorization: 'Basic ' + Buffer.from(':' + token).toString('base64'),
         'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new BoardsError('Azure Boards HTTP ' + response.status);
-    return response.json();
+    const data: unknown = await response.json();
+    return data;
   }
   return {
     async show(number: number) {
@@ -39,7 +42,7 @@ export function boards(org: string, project: string, token: string, send = fetch
       return ids.map(number => {
         const row = rows.find(item => item.id === number);
         if (!row) throw new BoardsError('Incomplete work item batch.');
-        const [title, state, type] = fields.map(key => z.string().parse(row.fields[key]));
+        const [title, state, type] = fields.map(key => text.parse(row.fields[key]));
         return { organization: org, id: number, rev: row.rev, title, state, type };
       });
     },
