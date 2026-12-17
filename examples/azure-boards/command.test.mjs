@@ -146,7 +146,7 @@ test('nested Markdown cannot move dedicated fields into another section', async 
   row.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] = '## Outcome\nUnicode';
   row.fields['Microsoft.VSTS.TCM.ReproSteps'] = '## Scope\nOpen the file';
   const plan = await adoCommand(['plan', '7'], env, () => Response.json(row));
-  assert.ok(plan.qa.some(check => check.criterion === 'Unicode'));
-  assert.ok(plan.developer.reproduction.includes('Open the file'));
+  assert.deepEqual(plan.qa.map(check => check.criterion), ['Unicode']);
+  assert.deepEqual(plan.developer.reproduction, ['Open the file']);
   assert.deepEqual(plan.developer.steps, []);
 });

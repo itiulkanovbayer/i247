@@ -19,7 +19,9 @@ function sections(snapshot: string) {
     if (!raw.trim()) continue;
     const field = !raw.startsWith('    ');
     if (field) description = raw === 'Description';
-    const heading = field ? raw : description && /^#{1,6}\s+(.+)$/.exec(line)?.[1];
+    const markdown = /^#{1,6}\s+(.+)$/.exec(line)?.[1];
+    if (markdown && !description && key !== 'title') continue;
+    const heading = field ? raw : description && markdown;
     if (heading) {
       key = headings.get(heading.trim().toLowerCase()) ?? 'context';
       continue;
