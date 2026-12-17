@@ -7,7 +7,7 @@ import { runCli } from '../../src/cli/cli.js';
 import { setOwnerStop } from '../../src/state/resume.js';
 import { coreStore } from '../../src/config/state/core-store.js';
 import { probe } from '../../src/onboarding/process.js';
-import { installOrcaFixture, withStartupFixture } from '../fixtures/onboarding/startup.js';
+import { installOrcaFixture, startupProbe, withStartupFixture } from '../fixtures/onboarding/startup.js';
 
 const read = vi.mocked(probe);
 const ready = JSON.stringify({ ok: true, result: { runtime: { state: 'ready', reachable: true } } });
@@ -32,15 +32,22 @@ function advertiseOrca(root: string, session = 'chat') {
 it('offers explicit Orca planning without trusting the chat marker or probing another host operation', async () => {
   await withStartupFixture(async fixture => {
     const exe = advertiseOrca(fixture.root);
-    const path = join(fixture.root, 'selected config.yaml');
+    const path = join(fixture.root, "selected 'config'.yaml");
+    const selector = String.raw`--config '${fixture.root}/selected '\''config'\''.yaml'`;
     renameSync(fixture.path, path);
     const before = readFileSync(path, 'utf8');
     read.mockReturnValue(ready);
     const hello = JSON.parse(await invoke('hello', ...configFlag(path), '--format', 'json')) as unknown;
     expect(hello).toMatchObject({
       route: 'startup', ade: null, adeObservation: 'Local Orca runtime is ready. Caller identity is unverified.',
-      next: `i247 startup --config '${path}'`,
+      next: `i247 startup ${selector}`,
+      fallback: { label: 'Optional Orca planning fallback', command: `i247 startup --ade orca ${selector}` },
     });
+    expect(await invoke('hello', ...configFlag(path))).toContain(`Optional Orca planning fallback: i247 startup --ade orca ${selector}`);
+    const automatic = JSON.parse(await invoke('startup', ...configFlag(path), '--format', 'json')) as unknown;
+    expect(automatic).toMatchObject({ step: 'ade-caller', checked: asymmetric.stringContaining('did not confirm'),
+      next: `i247 startup --ade orca ${selector}` });
+    expect(automatic).not.toHaveProperty('hostAction');
     vi.stubEnv('I247_INVOKED_LAUNCHER', join(fixture.root, 'bin', 'i247'));
     const explicit = ['startup', '--ade', 'orca', ...configFlag(path)];
     expect(await invoke(...explicit)).toContain('caller: unverified');
@@ -52,7 +59,7 @@ it('offers explicit Orca planning without trusting the chat marker or probing an
     });
     expect(result).not.toHaveProperty('hostAction');
     expect(read.mock.calls.map(([command, args]) => [command, args])).toEqual(
-      Array.from({ length: 5 }, () => [exe, ['status', '--environment', 'local', '--json']]),
+      Array.from({ length: 7 }, () => [exe, ['status', '--environment', 'local', '--json']]),
     );
     expect(readFileSync(path, 'utf8')).toBe(before);
     const cwd = process.cwd();
@@ -91,7 +98,9 @@ it('leaves the default route neutral for conflicting indicators and diagnostics 
     renameSync(fixture.path, path);
     const config = configFlag(path);
     const retry = String.raw`i247 startup --config '${fixture.root}/selected '\''config'\''.yaml'`;
-    expect(await invoke('hello', ...config)).toContain(`next: ${retry}`);
+    const conflicting = await invoke('hello', ...config);
+    expect(conflicting).toContain(`next: ${retry}`);
+    expect(conflicting).not.toContain('--ade orca');
     const startup = JSON.parse(await invoke('startup', ...config, '--format', 'json')) as unknown;
     expect(startup).toMatchObject({ step: 'ade-caller', next: retry });
     expect(read).not.toHaveBeenCalled();
@@ -100,6 +109,33 @@ it('leaves the default route neutral for conflicting indicators and diagnostics 
     expect(await invoke('diagnostics', ...config)).toContain('Orca did not confirm the advertised live native chat');
     expect(read).toHaveBeenCalledTimes(1);
     advertiseOrca(fixture.root, 'orca_session_id:');
-    expect(await invoke('hello', ...config)).toContain(`next: ${retry}`);
+    expect(await invoke('hello', ...config)).not.toContain('--ade orca');
+    vi.stubEnv('ORCA_AGENT_SESSION_ID', undefined);
+    const plain = await invoke('hello', ...config);
+    expect(plain).toContain(`next: ${retry}`);
+    expect(plain).not.toContain('--ade orca');
+  });
+});
+
+
+it('keeps verified Orca diagnostics on state status after verifying the caller once', async () => {
+  await withStartupFixture(async fixture => {
+    const exe = advertiseOrca(fixture.root);
+    const fallback = startupProbe('dev');
+    read.mockImplementation((command, args) => {
+      if (command !== exe) return fallback(command, args);
+      if (args[0] === 'status') return JSON.stringify({ ok: true, result: {
+        runtime: { state: 'ready', reachable: true }, caller: { live: true, orcaSessionId: 'chat' },
+      } });
+      return 'Usage: orca-ide agent send <id> <text> --environment local';
+    });
+    const output = JSON.parse(await invoke('diagnostics', ...configFlag(fixture.path), '--format', 'json')) as unknown;
+    expect(output).toMatchObject({ step: 'ade', next: `i247 state status --config '${fixture.path}'` });
+    expect(output).not.toHaveProperty('orcaPlan');
+    expect(output).not.toHaveProperty('hostAction');
+    expect(read.mock.calls.filter(([command]) => command === exe).map(([, args]) => args)).toEqual([
+      ['status', '--environment', 'local', '--json'],
+      ['agent', 'send', '--environment', 'local', '--help'],
+    ]);
   });
 });

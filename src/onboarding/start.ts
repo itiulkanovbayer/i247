@@ -31,15 +31,17 @@ export const step = (name: string, checked: string, next: string): StartupStep =
 
 /** Stop at the first missing prerequisite; never perform the suggested action. */
 export async function inspectStartup(path?: string, caller = resolveCaller(), command = 'diagnostics'): Promise<StartupStep> {
-  if (caller.backend === null && caller.reason) return callerRetry(caller.reason, path, command);
+  if (caller.backend === null && caller.reason) return callerRetry(caller.reason, path, command, caller.orcaRuntimeReady);
   const prerequisite = startupPrerequisite(caller, command);
   if (prerequisite) return prerequisite;
   const target = startupConfig(path, command);
   return 'step' in target ? target : planStartup(target.config, target.selector, caller, command);
 }
 
-function callerRetry(reason: string, path: string | undefined, command: string) {
+function callerRetry(reason: string, path: string | undefined, command: string, orcaRuntimeReady?: true) {
   if (command === 'diagnostics') return step('ade-caller', reason, 'Verify the invoking ADE session and retry i247 diagnostics.');
+  if (orcaRuntimeReady) return step('ade-caller', `${reason} The local Orca runtime is ready for explicit read-only planning.`,
+    `i247 startup --ade orca${configCommandFlag(path)}`);
   return step('ade-caller', `${reason} Verify the intended ADE from a live chat, then rerun the command below.`, `i247 startup${configCommandFlag(path)}`);
 }
 
@@ -65,7 +67,10 @@ function startupContract(config: FactoryConfig, selector: string) {
 function planStartup(config: FactoryConfig, selector: string, caller: Caller, command: string) {
   const contract = startupContract(config, selector);
   if (contract) return contract;
-  if (caller.backend === 'orca') return inspectOrca(config, selector, caller);
+  if (caller.backend === 'orca') {
+    return command === 'startup' ? inspectOrca(config, selector, caller)
+      : step('ade', 'Orca native chat and local runtime are verified. Inspect the current installation before requesting a launch.', `i247 state status ${selector}`);
+  }
   if (command === 'startup' && caller.backend !== 't3') return inspectUnlaunchedStartup(config, selector);
   return startupFactory(config, selector);
 }

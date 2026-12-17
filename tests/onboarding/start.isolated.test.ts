@@ -30,9 +30,8 @@ it('checks Orca startup without a T3 prerequisite', async () => {
     expect((await inspectStartup(fixture.path, caller, 'startup')).step).toBe('ade-runtime');
     vi.mocked(probe).mockImplementation((cli, ...args) => cli === command
       ? JSON.stringify({ ok: true, result: { runtime: { state: 'ready', reachable: true } } }) : fallback(cli, ...args));
-    const result = await inspectStartup(fixture.path, caller);
-    expect(result.step).toBe('orca-startup');
-    expect(await inspectStartup(fixture.path, caller, 'startup')).toMatchObject({ step: 'orca-startup', checked: asymmetric.stringContaining('live readback') });
+    const result = await inspectStartup(fixture.path, caller, 'startup');
+    expect(result).toMatchObject({ step: 'orca-startup', checked: asymmetric.stringContaining('live readback') });
     stop(fixture);
     expect(await inspectStartup(fixture.path, caller, 'startup')).toMatchObject({ step: 'owner-resume' });
     expect(result.hostAction).toBeUndefined();
