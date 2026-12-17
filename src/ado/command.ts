@@ -33,29 +33,16 @@ export async function adoCommand(args: string[], env = process.env, send = fetch
 
 async function route(client: ReturnType<typeof boards>, positionals: string[],
   values: { snapshot?: string; wiql?: string; top?: string; pr?: string; head?: string }, project: string) {
-  if (positionals[0] === 'review') {
-    const [, number] = positionals;
-    if (positionals.length !== showLength || !/^[1-9]\d*$/.test(number) ||
-      values.wiql !== undefined || values.top !== undefined) throw new BoardsError(help);
-    const plan = coordinatorPlan(await client.show(Number(number)));
-    return reviewRequest(plan, values.snapshot, values.pr ?? '', values.head ?? '');
-  }
-  if (values.pr !== undefined || values.head !== undefined) throw new BoardsError(help);
-  return execute(client, positionals, values, project);
-}
-
-async function execute(client: ReturnType<typeof boards>, positionals: string[],
-  values: { snapshot?: string; wiql?: string; top?: string }, project: string) {
+  validateOptions(positionals[0], values);
   const [verb, number] = positionals;
-  if (verb !== 'handoff' && values.snapshot !== undefined) throw new BoardsError(help);
-  if (['show', 'plan', 'handoff'].includes(verb) && positionals.length === showLength && /^[1-9]\d*$/.test(number)
-    && values.wiql === undefined && values.top === undefined) {
-    const item = await client.show(Number(number));
-    if (verb === 'show') return item;
-    const plan = coordinatorPlan(item);
-    return verb === 'handoff' ? handoff(plan, values.snapshot) : plan;
-  }
-  return listItems(client, positionals, values, project);
+  if (verb === 'list') return listItems(client, positionals, values, project);
+  if (!['show', 'plan', 'handoff', 'review'].includes(verb) || positionals.length !== showLength ||
+    !/^[1-9]\d*$/.test(number) || values.wiql !== undefined || values.top !== undefined) throw new BoardsError(help);
+  const item = await client.show(Number(number));
+  if (verb === 'show') return item;
+  const plan = coordinatorPlan(item);
+  if (verb === 'review') return reviewRequest(plan, values.snapshot, values.pr ?? '', values.head ?? '');
+  return verb === 'handoff' ? handoff(plan, values.snapshot) : plan;
 }
 
 function listItems(client: ReturnType<typeof boards>, positionals: string[],
@@ -76,4 +63,9 @@ export async function runAdo(args: string[]) {
     console.error(error instanceof BoardsError ? error.message : 'Azure Boards request failed. Check arguments, connectivity and work item fields. See i247 ado --help.');
     process.exitCode = failure;
   }
+}
+
+function validateOptions(verb: string, values: { pr?: string; head?: string; snapshot?: string }) {
+  if (verb !== 'review' && (values.pr !== undefined || values.head !== undefined)) throw new BoardsError(help);
+  if (!['handoff', 'review'].includes(verb) && values.snapshot !== undefined) throw new BoardsError(help);
 }
