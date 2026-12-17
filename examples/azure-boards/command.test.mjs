@@ -140,3 +140,13 @@ test('review binds snapshot, PR and exact head without publishing', async () => 
   row.rev++;
   await assert.rejects(review(pr, head), /Snapshot mismatch/);
 });
+
+test('nested Markdown cannot move dedicated fields into another section', async () => {
+  const row = item(7);
+  row.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] = '## Outcome\nUnicode';
+  row.fields['Microsoft.VSTS.TCM.ReproSteps'] = '## Scope\nOpen the file';
+  const plan = await adoCommand(['plan', '7'], env, () => Response.json(row));
+  assert.ok(plan.qa.some(check => check.criterion === 'Unicode'));
+  assert.ok(plan.developer.reproduction.includes('Open the file'));
+  assert.deepEqual(plan.developer.steps, []);
+});

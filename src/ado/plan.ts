@@ -13,14 +13,18 @@ const headings = new Map([
 function sections(snapshot: string) {
   const groups = new Map<string, string[]>();
   let key = 'context';
+  let description = false;
   for (const raw of snapshot.split(/\r?\n/)) {
     const line = raw.replace(/^ {4}/, '');
-    const heading = raw.startsWith('    ') ? /^#{1,6}\s+(.+)$/.exec(line)?.[1] : raw;
+    if (!raw.trim()) continue;
+    const field = !raw.startsWith('    ');
+    if (field) description = raw === 'Description';
+    const heading = field ? raw : description && /^#{1,6}\s+(.+)$/.exec(line)?.[1];
     if (heading) {
       key = headings.get(heading.trim().toLowerCase()) ?? 'context';
       continue;
     }
-    if (!line.trim()) continue;
+
     const items = groups.get(key) ?? [];
     const value = line.trim().replace(/^(?:[-*+] |\d+[.)] )/, '');
     if (/^\s/.test(line) && items.length) items[items.length - 1] += ' ' + value;
