@@ -42,7 +42,7 @@ export function coordinatorPlan(item: Snapshot) {
   if (dependencies.length) questions.push('Verify dependency status in the tracker.');
   const historical = /^(closed|done|removed)$/i.test(item.state);
   return {
-    ...item, title: get('title').join(' '),
+    ...item, snapshot: [item.organization, item.id, item.rev, item.sha256].join(':'), title: get('title').join(' '),
     coordinator: { disposition: historical ? 'historical-only' : 'needs-review',
       dependencies, exclusions, questions, action: 'Recheck revision and requirements digest before admission.' },
     developer: { reproduction: get('reproduction'), steps: scope.map((requirement, index) =>

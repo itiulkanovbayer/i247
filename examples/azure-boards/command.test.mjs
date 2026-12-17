@@ -91,3 +91,34 @@ test('unstructured bug requests clarification and retains reproduction', async (
   assert.deepEqual(plan.qa, []);
   assert.equal(plan.admitted, false);
 });
+
+test('handoff binds the live snapshot and excludes work item prose', async () => {
+  const row = item(9);
+  const send = (_, options) => {
+    assert.equal(options.method, 'GET');
+    return Response.json(row);
+  };
+  const { snapshot } = await adoCommand(['plan', '9'], env, send);
+  const args = ['handoff', '9', '--snapshot', snapshot];
+  const result = await adoCommand(args, env, send);
+  assert.equal(result.dispatched, false);
+  assert.equal(result.admitted, false);
+  assert.deepEqual(result.requests.map(r => r.role), ['research', 'test']);
+  assert.ok(result.requests.every(r => r.interactionMode === 'plan' && !r.task.includes('Run the checks')));
+  row.rev++;
+  await assert.rejects(adoCommand(args, env, send), /Snapshot mismatch/);
+  row.rev--;
+  row.fields['System.Description'] = 'Changed';
+  await assert.rejects(adoCommand(args, env, send), /Snapshot mismatch/);
+});
+
+test('handoff refuses missing snapshots, terminal and unknown states', async () => {
+  for (const state of ['Closed', 'Done', 'Removed', 'Custom']) {
+    const row = item(9);
+    row.fields['System.State'] = state;
+    const send = () => Response.json(row);
+    const { snapshot } = await adoCommand(['plan', '9'], env, send);
+    await assert.rejects(adoCommand(['handoff', '9'], env, send), /Snapshot mismatch/);
+    await assert.rejects(adoCommand(['handoff', '9', '--snapshot', snapshot], env, send), /not eligible/);
+  }
+});

@@ -1,3 +1,4 @@
+import { handoff } from './handoff.js';
 import { coordinatorPlan } from './plan.js';
 import { parseArgs } from 'node:util';
 import { boards, BoardsError } from './client.js';
@@ -5,6 +6,7 @@ import { boards, BoardsError } from './client.js';
 const showLength = 2, defaultLimit = 20, maxLimit = 200, failure = 2;
 const help = `i247 ado show ID [--project PROJECT]
 i247 ado plan ID [--project PROJECT]
+i247 ado handoff ID --snapshot ORG:ID:REV:SHA256 [--project PROJECT]
 i247 ado list [--project PROJECT] [--wiql QUERY] [--top 1..200]
 Set ADO_MCP_ORG and ADO_MCP_AUTH_TOKEN (raw PAT). Optional ADO_PROJECT.
 Default query selects items assigned to @Me excluding Closed, Done and Removed.
@@ -19,7 +21,7 @@ function defaultQuery(project: string) {
 export async function adoCommand(args: string[], env = process.env, send = fetch) {
   if (!args.length || args.includes('--help')) return help;
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    project: { type: 'string' }, wiql: { type: 'string' }, top: { type: 'string' },
+    snapshot: { type: 'string' }, project: { type: 'string' }, wiql: { type: 'string' }, top: { type: 'string' },
   } });
 
   const project = values.project ?? env.ADO_PROJECT ?? '';
@@ -28,13 +30,22 @@ export async function adoCommand(args: string[], env = process.env, send = fetch
 }
 
 async function execute(client: ReturnType<typeof boards>, positionals: string[],
-  values: { wiql?: string; top?: string }, project: string) {
+  values: { snapshot?: string; wiql?: string; top?: string }, project: string) {
   const [verb, number] = positionals;
-  if (['show', 'plan'].includes(verb) && positionals.length === showLength && /^[1-9]\d*$/.test(number)
+  if (verb !== 'handoff' && values.snapshot !== undefined) throw new BoardsError(help);
+  if (['show', 'plan', 'handoff'].includes(verb) && positionals.length === showLength && /^[1-9]\d*$/.test(number)
     && values.wiql === undefined && values.top === undefined) {
     const item = await client.show(Number(number));
-    return verb === 'plan' ? coordinatorPlan(item) : item;
+    if (verb === 'show') return item;
+    const plan = coordinatorPlan(item);
+    return verb === 'handoff' ? handoff(plan, values.snapshot) : plan;
   }
+  return listItems(client, positionals, values, project);
+}
+
+function listItems(client: ReturnType<typeof boards>, positionals: string[],
+  values: { wiql?: string; top?: string }, project: string) {
+  const [verb] = positionals;
   const limit = Number(values.top ?? defaultLimit);
   const query = values.wiql ?? defaultQuery(project);
   if (verb !== 'list' || positionals.length !== 1 || !query.trim() ||

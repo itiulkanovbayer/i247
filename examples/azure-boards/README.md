@@ -61,3 +61,19 @@ The developer gets scoped steps, the reviewer gets exclusions, and QA gets
 unverified checks. Dependency statements are claims, not live checks.
 Missing scope or criteria generates questions. Closed, Done and Removed are
 historical only. Other states require review. No role is started or assigned.
+
+## T3 analysis handoff
+
+Review the output of `bin/i247 ado plan 123`, including the original requirements.
+Pass its snapshot string to `bin/i247 ado handoff 123 --snapshot "$SNAPSHOT"`.
+Use the same project scope on both commands. The second read checks organization,
+ID, revision and requirements digest. Only New, Active, Committed and Approved
+are eligible for analysis. The snapshot is a freshness check, not authorization.
+
+The command prints two delegate_task inputs for the T3 host. It never launches
+them itself. In the intended repository, the coordinator checks the project,
+reviews each request, and submits each once through T3. Keep the returned task
+IDs in the private session. Compare both reported checkout SHAs with the intended
+commit before consolidating findings. Discard stale results. Plan mode and
+read-only instructions are not a filesystem sandbox. No tracker writes,
+implementation approval, or delivery decisions are part of this step.
