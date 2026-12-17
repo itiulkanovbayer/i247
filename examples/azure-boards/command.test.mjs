@@ -57,3 +57,37 @@ test('reject incomplete results and omit remote error bodies', async () => {
   await assert.rejects(adoCommand(['show', '1'], env, () => new Response('private', { status: 403 })),
     { message: 'Azure Boards HTTP 403' });
 });
+
+test('plan preserves snapshot, exclusions and criteria without admission', async () => {
+  const row = item(7);
+  row.fields['System.State'] = 'Closed';
+  row.fields['System.Description'] = [
+    '## Scope', '- Implement', '  CSV export', '## Out of scope', '- PDF',
+    '## Done when', '- Round trip', '## Depends on', '6 (Closed)',
+  ].join('\n');
+  row.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] = 'Unicode';
+  const send = (_, options) => {
+    assert.equal(options.method, 'GET');
+    return Response.json(row);
+  };
+  const plan = await adoCommand(['plan', '7'], env, send);
+  assert.equal(plan.sha256, (await adoCommand(['show', '7'], env, send)).sha256);
+  assert.equal(plan.admitted, false);
+  assert.equal(plan.coordinator.disposition, 'historical-only');
+  assert.deepEqual(plan.coordinator.dependencies, ['6 (Closed)']);
+  assert.deepEqual(plan.reviewer.exclusions, ['PDF']);
+  assert.deepEqual(plan.developer.steps.map(s => s.requirement), ['Implement CSV export']);
+  assert.deepEqual(plan.qa.map(q => q.criterion), ['Round trip', 'Unicode']);
+  assert.ok(plan.qa.every(q => q.status === 'unverified'));
+});
+
+test('unstructured bug requests clarification and retains reproduction', async () => {
+  const row = item(8);
+  row.fields['Microsoft.VSTS.TCM.ReproSteps'] = 'Click';
+  const plan = await adoCommand(['plan', '8'], env, () => Response.json(row));
+  assert.equal(plan.coordinator.disposition, 'needs-review');
+  assert.equal(plan.coordinator.questions.length, 2);
+  assert.deepEqual(plan.developer.reproduction, ['Click']);
+  assert.deepEqual(plan.qa, []);
+  assert.equal(plan.admitted, false);
+});

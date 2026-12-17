@@ -1,8 +1,10 @@
+import { coordinatorPlan } from './plan.js';
 import { parseArgs } from 'node:util';
 import { boards, BoardsError } from './client.js';
 
 const showLength = 2, defaultLimit = 20, maxLimit = 200, failure = 2;
 const help = `i247 ado show ID [--project PROJECT]
+i247 ado plan ID [--project PROJECT]
 i247 ado list [--project PROJECT] [--wiql QUERY] [--top 1..200]
 Set ADO_MCP_ORG and ADO_MCP_AUTH_TOKEN (raw PAT). Optional ADO_PROJECT.
 Default query selects items assigned to @Me excluding Closed, Done and Removed.
@@ -25,11 +27,14 @@ export async function adoCommand(args: string[], env = process.env, send = fetch
   return execute(client, positionals, values, project);
 }
 
-function execute(client: ReturnType<typeof boards>, positionals: string[],
+async function execute(client: ReturnType<typeof boards>, positionals: string[],
   values: { wiql?: string; top?: string }, project: string) {
   const [verb, number] = positionals;
-  if (verb === 'show' && positionals.length === showLength && /^[1-9]\d*$/.test(number)
-    && values.wiql === undefined && values.top === undefined) return client.show(Number(number));
+  if (['show', 'plan'].includes(verb) && positionals.length === showLength && /^[1-9]\d*$/.test(number)
+    && values.wiql === undefined && values.top === undefined) {
+    const item = await client.show(Number(number));
+    return verb === 'plan' ? coordinatorPlan(item) : item;
+  }
   const limit = Number(values.top ?? defaultLimit);
   const query = values.wiql ?? defaultQuery(project);
   if (verb !== 'list' || positionals.length !== 1 || !query.trim() ||

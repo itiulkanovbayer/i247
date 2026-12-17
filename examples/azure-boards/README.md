@@ -47,3 +47,17 @@ acceptance criteria or reproduction steps. Both commands use Azure DevOps
 Services REST 7.1 and return JSON. POST is used only for WIQL and batch reads.
 These experimental commands have separate help and bypass GitHub installation
 selection. They do not enroll work in the coordinator.
+
+## Coordinator planning preview
+
+Run `bin/i247 ado plan 123` with the same credentials as show. The JSON
+retains the original snapshot, revision and SHA-256. A deterministic outline
+uses English Markdown headings Scope, In scope, Out of scope, Depends on,
+Dependencies, Done when and Acceptance criteria. It also reads the dedicated
+acceptance and reproduction fields. Review the original for HTML, nested
+lists, code blocks and unsupported headings. No model interprets the prose.
+
+The developer gets scoped steps, the reviewer gets exclusions, and QA gets
+unverified checks. Dependency statements are claims, not live checks.
+Missing scope or criteria generates questions. Closed, Done and Removed are
+historical only. Other states require review. No role is started or assigned.
