@@ -39,7 +39,7 @@ it('offers explicit Orca planning without trusting the chat marker or probing an
     const hello = JSON.parse(await invoke('hello', ...configFlag(path), '--format', 'json')) as unknown;
     expect(hello).toMatchObject({
       route: 'startup', ade: null, adeObservation: 'Local Orca runtime is ready. Caller identity is unverified.',
-      next: `i247 startup --ade orca --config '${path}'`,
+      next: `i247 startup --config '${path}'`,
     });
     vi.stubEnv('I247_INVOKED_LAUNCHER', join(fixture.root, 'bin', 'i247'));
     const explicit = ['startup', '--ade', 'orca', ...configFlag(path)];

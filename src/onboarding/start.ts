@@ -1,4 +1,6 @@
 import { observeLocalOrca, resolveCaller, type Caller } from '../ade/caller.js';
+import { discoverT3Reader } from '../ade/t3/read-transport.js';
+import { VerbRefusal } from '../model/verb-refusal.js';
 import { configCommandFlag } from '../config/source.js';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -14,9 +16,13 @@ import { startupScheduleReport, targetedScheduleReport } from './startup-schedul
 import { startupOrca, type OrcaStartupReport } from './startup-orca.js';
 import type { FactoryConfig } from '../config/config.js';
 
+type Backend = NonNullable<Caller['backend']>;
+type PlanningHost = { backend: Backend; runtime: 'ready' | 'unknown'; caller: Caller;
+  observation: string; config: string; installation?: string; environmentId?: string };
 export interface StartupStep {
   step: string; checked: string; next: string; prompt?: string;
   orca?: { runtime: 'ready' | 'unknown'; caller: 'unverified' | 't3' | 'orca'; observation: string; config: string };
+  planningHost?: PlanningHost;
   orcaPlan?: OrcaStartupReport;
   hostAction?: { tool: 't3_thread_launch'; role: string; profile: FactoryConfig['profiles'][string];
     clientRequestId: string; bindingKey: string; root: string };
@@ -47,13 +53,18 @@ function startupConfig(path: string | undefined, command: string) {
   return { config: inspection.config, selector: configCommandFlag(path).trimStart() };
 }
 
-function planStartup(config: FactoryConfig, selector: string, caller: Caller, command: string) {
+function startupContract(config: FactoryConfig, selector: string) {
   if (!config.githubReadiness) return step('readiness', 'No repository CI/publication contract is configured; reconcile githubReadiness in i247.yaml.', `i247 config reference`);
   try {
     const driver = taskFieldsDriver(config);
     const catalog = driver.catalog(config.githubReadiness.repository);
     for (const [, option] of Object.entries(driver.priorityOptions(config.priorities))) driver.option(catalog, option);
   } catch (error) { return step('task-fields', `Task fields or priority mappings are unavailable for tasks.driver: ${config.tasks.driver}. Use labels with configured mappings for personal repositories, or native where GitHub supports native fields. ${String(error)}`, `i247 config check ${selector}`); }
+}
+
+function planStartup(config: FactoryConfig, selector: string, caller: Caller, command: string) {
+  const contract = startupContract(config, selector);
+  if (contract) return contract;
   if (caller.backend === 'orca') return inspectOrca(config, selector, caller);
   if (command === 'startup' && caller.backend !== 't3') return inspectUnlaunchedStartup(config, selector);
   return startupFactory(config, selector);
@@ -62,7 +73,7 @@ function planStartup(config: FactoryConfig, selector: string, caller: Caller, co
 function inspectUnlaunchedStartup(config: FactoryConfig, selector: string) {
   const admission = startupAdmission(config, selector);
   if (typeof admission !== 'string') return admission;
-  return step('ade-caller', 'The intended ADE is unverified. Rerun from a live host chat to verify the caller. For an explicit local Orca plan, add --ade orca to the command below.', `i247 startup ${selector}`);
+  return step('ade-caller', 'The intended ADE is unverified. Rerun from a live host chat to verify the caller. For explicit local planning, add --ade t3 or --ade orca to the command below.', `i247 startup ${selector}`);
 }
 
 async function inspectOrca(config: FactoryConfig, selector: string, caller: Caller, plan?: string) {
@@ -73,35 +84,67 @@ async function inspectOrca(config: FactoryConfig, selector: string, caller: Call
     : step('ade-runtime', host.reason!, `i247 startup --ade orca ${selector}`);
 }
 
-async function explicitOrcaStartup(path: string, caller: Caller, plan?: string): Promise<StartupStep> {
+async function explicitStartup(path: string, backend: Backend, caller: Caller, plan?: string): Promise<StartupStep> {
+  const host = backend === 'orca' ? observeExplicitOrca() : await observeLocalT3();
+  const planningHost: PlanningHost = { backend, runtime: host.ready ? 'ready' : 'unknown',
+    caller, config: path, observation: host.reason ?? 'Local Orca runtime is ready.',
+    ...'environmentId' in host && { environmentId: host.environmentId } };
+  const legacy = backend === 'orca' ? { orca: { runtime: planningHost.runtime, caller: caller.backend ?? 'unverified' as const,
+    config: path, observation: planningHost.observation } } : {};
+  return { ...await planExplicitTarget(path, planningHost, 'command' in host ? host.command : undefined, plan), ...legacy, planningHost };
+}
+
+function observeExplicitOrca() {
   const host = observeLocalOrca();
-  const orca: NonNullable<StartupStep['orca']> = {
-    runtime: host.command ? 'ready' : 'unknown', caller: caller.backend ?? 'unverified', config: path,
-    observation: host.reason ?? 'Local Orca runtime is ready.',
-  };
+  return { ...host, ready: Boolean(host.command) };
+}
+
+async function observeLocalT3() {
+  try {
+    const { descriptor } = await discoverT3Reader();
+    return { ready: true, environmentId: descriptor.environmentId, reason: `Local T3 runtime ${descriptor.environmentId} is reachable.` };
+  } catch (error) {
+    return { ready: false, reason: `${String(error)}. Open T3 Code and verify the local Orchestrator V2 runtime.` };
+  }
+}
+
+async function planExplicitTarget(path: string, host: PlanningHost, orca: string | undefined, plan?: string) {
   const target = startupConfig(path, 'startup');
-  if ('step' in target) return { ...target, orca };
+  if ('step' in target) return target;
   const admission = startupAdmission(target.config, target.selector);
-  if (typeof admission !== 'string') return { ...admission, orca };
-  const result = host.command ? await startupOrca(target.config, target.selector, admission, host.command, caller, plan)
-    : step('ade-runtime', 'Local Orca readiness is unknown.', `i247 startup --ade orca ${target.selector}`);
-  return { ...result, orca };
+  if (typeof admission !== 'string') return admission;
+  host.installation = admission;
+  if (host.runtime !== 'ready') return step('ade-runtime', host.observation, `i247 startup --ade ${host.backend} ${target.selector}`);
+  if (orca) return startupOrca(target.config, target.selector, admission, orca, host.caller, plan);
+  const expected = target.config.t3?.environmentId;
+  if (expected && expected !== host.environmentId) {
+    return step('ade-target', `The selected config expects T3 environment ${expected}; the local host reports ${host.environmentId}.`,
+      `Verify the intended T3 environment and rerun i247 startup --ade t3 ${target.selector}.`);
+  }
+  return startupContract(target.config, target.selector) ?? startupFactory(target.config, target.selector);
 }
 
 export async function runStart({ command, values, output }: CliContext) {
   const path = values.config ?? discoverConfig();
   if (values.id) return targetedScheduleReport(path, values.id, output);
-  if (values.ade === 'orca' || values['orca-plan']) {
-    return renderStartup(await explicitOrcaStartup(resolve(path ?? 'i247.yaml'), resolveCaller(), values['orca-plan'] as string | undefined), output);
-  }
-  const result = await inspectStartup(path, resolveCaller(), command);
+  const plan = values['orca-plan'] as string | undefined;
+  if (values.ade === 't3' && plan) throw new VerbRefusal('--orca-plan requires Orca planning; remove it when using --ade t3');
+  const backend = (values.ade as Backend | undefined) ?? (plan ? 'orca' : undefined);
+  const caller = resolveCaller();
+  const result = backend ? await explicitStartup(resolve(path ?? 'i247.yaml'), backend, caller, plan)
+    : await inspectStartup(path, caller, command);
   if (path && ['schedules', 'done'].includes(result.step)) return startupScheduleReport(path, result, output);
   renderStartup(result, output);
 }
 
+export function renderPlanningHost(result: StartupStep) {
+  const host = result.planningHost;
+  if (!host) return '';
+  return `config: ${host.config}\nade: ${host.backend}\nruntime: ${host.runtime} — ${host.observation}\ncaller: ${host.caller.backend ?? 'unverified'}\ncaller evidence: ${JSON.stringify(host.caller)}\ninstallation: ${host.installation ?? 'unverified'}\n`;
+}
+
 export function renderStartup(result: StartupStep, output: CliContext['output']) {
-  const orca = result.orca;
-  const host = orca ? `config: ${orca.config}\nade: orca\nruntime: ${orca.runtime} — ${orca.observation}\ncaller: ${orca.caller}\n` : '';
+  const host = renderPlanningHost(result);
   output(result, () => `${host}checked: ${result.checked}\nstep: ${result.step}\nnext: ${result.next}\n${result.orcaPlan ? renderOrcaReport(result.orcaPlan) : ''}${result.hostAction ? `host-action: ${JSON.stringify(result.hostAction)}\n` : ''}${result.prompt ? `prompt:\n${result.prompt}\n` : ''}`);
 }
 

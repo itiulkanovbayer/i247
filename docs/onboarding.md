@@ -115,9 +115,11 @@ its prompts for the standalone role threads, including the supervisor and
 coordinator in the generated topology. Use the configured profiles and bind each
 actual T3 session as directed. Then run the [startup briefing](coordinator-entry.md)
 in each role. The coordinator launches and registers task-scoped delegates as
-work is admitted. For Orca, run `i247 startup --ade orca --config PATH` to
-inspect local runtime readiness and installation holds without establishing a
-caller identity. Follow the reported role and timer readbacks below.
+work is admitted. In either host, start with `i247 startup --config PATH` so
+the CLI can read the caller. From a plain shell, use `--ade t3` or
+`--ade orca` to select a local planning backend explicitly. Startup checks
+live host readiness, reports caller evidence separately, and applies
+installation holds before offering launch guidance.
 
 If startup reports uninitialized state or an admission hold, follow the
 [installation state and OWNER resume procedure](operational-config.md) before
@@ -270,7 +272,8 @@ that managed block when editing requirements. No native types or fields are quer
 
 ## Start standalone roles in Orca
 
-Run `i247 startup --ade orca --config PATH` through the installed launcher.
+Run `i247 startup --config PATH` through the installed launcher from a live
+Orca chat. Use `--ade orca` when explicitly planning from another caller.
 Copy the printed plan example into a local JSON file. Select the exact existing
 workspace for each configured standalone role. Use `mode: "chat"` for a role
 without a workspace timer. For an operator-approved periodic role use
@@ -283,7 +286,9 @@ Automations, and read both settings back before using **Run now**. Start
 with a disabled automation and the discovery prompt. Its first run creates
 its own chat. For a lost result, inspect the automation and run history.
 Record the existing automation ID and verified session ID in the plan to
-resume. Record the exact profile read back from Orca as `observedProfile`.
+resume. A corrected disabled Chat + Reuse timer with only settled terminal
+attempts can use one discovery run on the same timer after readback.
+Record the exact profile read back from Orca as `observedProfile`.
 If the profile cannot be confirmed, resolve that before continuing.
 
 Read the chat's actual workspace, surface and session ID, then use the

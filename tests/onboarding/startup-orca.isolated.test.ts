@@ -65,7 +65,7 @@ async function prepare(fixture: Parameters<Parameters<typeof withStartupFixture>
     writeFileSync(file, JSON.stringify({ installation: target, roles: { dispatcher: settings } }));
   const render = async (format: string) => {
     let out = '';
-    await runCli(['startup', '--config', fixture.path, '--ade', 'orca', '--orca-plan', file, '--format', format], text => { out += text; });
+    await runCli(['startup', '--config', fixture.path, '--orca-plan', file, '--format', format], text => { out += text; });
     return out;
   };
   const inspect = async () => {
@@ -97,7 +97,19 @@ orcaTest('recovers a periodic workspace timer through readback, binding, briefin
   await expectNext('install the discovery prompt');
   host.timer.prompt = `Report your actual live Orca chat session ID and workspace/worktree ${workspace} for dispatcher in installation ${installation}. Wait for verified binding before taking role actions.`;
   await expectNext('Run now once');
-  host.runs = [firing('discovery', 'manual', 'identified')];
+  const terminal = { ...firing('old-terminal', 'manual', ''), sessionKind: 'terminal', status: 'dispatch_failed', chatSessionId: null };
+  host.runs = [terminal, { ...terminal, id: 'prior-completed-terminal', status: 'completed' }];
+  await expectNext('Run now once on disabled automation actual-timer');
+  expect(await inspect()).toMatchObject({ automationId, prompt: host.timer.prompt, binding: false });
+  host.runs.unshift({ ...terminal, id: 'in-flight', status: 'running' });
+  await expectNext('Inspect the existing run and chat');
+  host.runs = [terminal];
+  save({ ...settings, automationId, observedProfile: profile, sessionId: session });
+  await expectNext('Inspect the existing run and chat');
+  host.runs = [];
+  await expectNext('reconcile its recorded chat');
+  save({ ...settings, automationId, observedProfile: profile });
+  host.runs = [firing('discovery', 'manual', 'identified'), terminal];
   await expectNext('state bind');
   bind();
   const first = await inspect();

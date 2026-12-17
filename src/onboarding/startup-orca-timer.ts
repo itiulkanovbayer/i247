@@ -61,9 +61,11 @@ function createGuidance(host: Host, cli: string, plan: Periodic, name: string, p
 
 export function timerSession(plan: Periodic, timer: Timer, runs: Run[], discovery: string) {
   const last = runs[0];
-  if (!last) return { next: timer.prompt === discovery && !timer.enabled
+  const terminalOnly = runs.every(run => ['completed', 'dispatch_failed'].includes(run.status) && run.sessionKind === 'terminal' && run.chatSessionId === null);
+  if (!plan.sessionId && terminalOnly) return { prompt: discovery, next: timer.prompt === discovery && !timer.enabled
     ? `Use Run now once on disabled automation ${timer.id} to discover its own chat. Then inspect its run and live agent record.`
     : `Keep ${timer.id} disabled and install the discovery prompt before the first verification run.` };
+  if (!last) return { next: `Inspect the run history for automation ${timer.id} and reconcile its recorded chat before any retry.` };
   if (last.status !== 'completed' || last.sessionKind !== 'chat' || last.workspaceId !== plan.workspaceId || !last.chatSessionId) {
     return { next: `Run ${last.id} does not confirm a completed chat in the selected workspace. Inspect the existing run and chat before any retry.` };
   }

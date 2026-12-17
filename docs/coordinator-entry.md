@@ -14,7 +14,8 @@ a separate read, use `--section 'startup:<exact heading>'` with the same selecto
 Keep the selected configuration consistent for handover and board.
 
 For an Orca standalone chat, use the first-turn command from
-`i247 startup --ade orca --config PATH` after the actual chat is bound.
+`i247 startup --config PATH` after the actual chat is bound. From another
+caller, select `--ade orca` to plan against the local Orca runtime.
 It names the launcher, config, role and session. Read the full startup
 briefing and verify your binding and the counterpart's backend and session
 with `state status --format json` against that config. Resolve any mismatch

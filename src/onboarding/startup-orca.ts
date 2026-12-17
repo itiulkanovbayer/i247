@@ -98,8 +98,8 @@ function observePeriodic(ctx: Context, role: Role, row: Evidence, plan: Extract<
   const timer = { ...row, automationId: result.timer.id };
   if (!profileMatches(plan, role)) return { ...timer, next: profileCheck(role) };
   ctx.timers.set(role.id, result);
-  const latest = timerSession(plan, result.timer, result.runs, discovery);
-  if (!latest.sessionId) return { ...timer, next: latest.next };
+  const latest = timerSession(scoped, result.timer, result.runs, discovery);
+  if (!latest.sessionId) return { ...timer, prompt: latest.prompt, next: latest.next };
   if (plan.sessionId && plan.sessionId !== latest.sessionId) return { ...timer, next: changedSession(ctx, role.id) };
   return verifyChat(ctx, role, timer, plan, latest.sessionId);
 }
