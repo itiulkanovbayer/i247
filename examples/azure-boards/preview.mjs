@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { coordinatorPreview } from './brief.mjs';
+import { coordinatorPreview } from '../../src/ado/brief.ts';
 
 try {
   const item = JSON.parse(readFileSync(0, 'utf8'));

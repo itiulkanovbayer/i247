@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { requirementsText } from '../../src/cli/markdown-source.ts';
+import { requirementsText } from '../cli/markdown-source.js';
 
 const required = z.string().trim().min(1);
 const workItem = z.object({
@@ -17,7 +17,7 @@ const workItem = z.object({
 });
 
 // Indent every line so embedded headings cannot truncate the i247 snapshot.
-export function coordinatorPreview(input) {
+export function coordinatorPreview(input: unknown) {
   const { id, rev, fields } = workItem.parse(input);
   const sections = [
     ['Description', fields['System.Description']],

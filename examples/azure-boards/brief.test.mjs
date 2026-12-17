@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coordinatorPreview as preview } from './brief.mjs';
+import { coordinatorPreview as preview } from '../../src/ado/brief.ts';
 
 const fields = { 'System.Title': 'Export', 'System.State': 'Closed',
   'System.WorkItemType': 'Task', 'System.Description': '## Scope\nCSV\n## Done when\nRound trip' };
